@@ -5,14 +5,84 @@ import logging
 from datetime import datetime, timedelta, timezone
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from .planes import proponer
+from .planes import ACCESOS, proponer, referencia, validar
 from .sqlserver import configuracion_aprobada
 
 log = logging.getLogger('cysa.planificador')
 VENTANA = 300
 
 
-def generar(store, desde, hasta, *, identificador=None):
+def demanda_prueba(demanda, minutos):
+    """Convierte los volúmenes por acceso en una demanda reproducible del banco."""
+    inicio = datetime(2026, 11, 20, tzinfo=timezone.utc)
+    fin = inicio + timedelta(minutes=minutos)
+    filas = [
+        dict(interseccion='DEMO_INT_01', acceso=acceso, carril=acceso + '_0',
+             clase='auto', cantidad=cantidad, inicio=inicio, fin=fin, prueba=True)
+        for acceso, cantidad in demanda.items()
+    ]
+    return filas, dict(autos_por_acceso=demanda, desde=inicio.isoformat(),
+                       hasta=fin.isoformat(), prueba=True)
+
+
+def demanda_demo():
+    return demanda_prueba({acceso: 60 for acceso in ACCESOS}, 10)
+
+
+def guardar_evaluacion(store, identificador, candidato, filas, origen, usuario):
+    from .simular import evaluar
+
+    validacion = evaluar(filas, candidato)
+    return store.guardar(identificador, candidato, validacion, origen, usuario)
+
+
+def generar_manual(store, verdes, usuario):
+    """Compara tiempos manuales con el plan fijo usando la demanda de laboratorio."""
+    identificador = uuid4()
+    candidato = {**referencia(), 'plan_id': 'MAN_' + identificador.hex,
+                 'modo': 'manual', 'metodo': 'Manual', 'verdes': verdes}
+    validar(candidato)
+    filas, origen = demanda_demo()
+    return guardar_evaluacion(store, identificador, candidato, filas,
+                              dict(origen, fuente='simulacion-manual'), usuario)
+
+
+def generar_propuesta(store, usuario, desde, hasta):
+    if desde is not None and hasta is not None:
+        plan = generar(store, desde, hasta, usuario=usuario)
+        if plan is None:
+            raise ValueError('No hay conteos de prueba en el intervalo. Elige otro intervalo o usa la demanda de práctica.')
+        return plan
+    if desde is not None or hasta is not None:
+        raise ValueError('Indica el inicio y el fin del intervalo.')
+
+    identificador = uuid4()
+    filas, origen = demanda_demo()
+    candidato = proponer(filas, configuracion=configuracion_aprobada())
+    candidato['plan_id'] = 'OP_' + identificador.hex
+    return guardar_evaluacion(store, identificador, candidato, filas,
+                              dict(origen, fuente='propuesta-webster-practica'), usuario)
+
+
+def evaluar_propuesta(store, usuario, nombre, demanda, minutos, verdes, primero):
+    if not 0 < sum(demanda.values()) <= 3000:
+        raise ValueError('La demanda total debe ser de 1 a 3000 autos.')
+
+    identificador = uuid4()
+    candidato = {**referencia(), 'plan_id': 'PROP_' + identificador.hex,
+                 'modo': 'propuesta', 'metodo': 'Definido en panel', 'nombre': nombre,
+                 'verdes': verdes, 'primero': primero}
+    configuracion = configuracion_aprobada()
+    if configuracion:
+        candidato.update(tiempos=configuracion['tiempos'], configuracion_id=configuracion['id'],
+                         configuracion_version=configuracion['version'])
+    validar(candidato)
+    filas, origen = demanda_prueba(demanda, minutos)
+    return guardar_evaluacion(store, identificador, candidato, filas,
+                              dict(origen, fuente='propuesta-panel'), usuario)
+
+
+def generar(store, desde, hasta, *, identificador=None, usuario=None):
     if desde.tzinfo is None or hasta.tzinfo is None or not timedelta(0) < hasta - desde <= timedelta(hours=1):
         raise ValueError('Usa un intervalo con zona horaria de hasta una hora')
     id_plan = identificador or uuid4()
@@ -26,12 +96,10 @@ def generar(store, desde, hasta, *, identificador=None):
         raise ValueError('Demanda demasiado grande para el banco; acorta el intervalo')
     candidato = proponer(filas, configuracion=configuracion_aprobada())
     candidato['plan_id'] = 'OP_' + id_plan.hex
-    from .simular import evaluar
-    validacion = evaluar(filas, candidato)
     origen = dict(desde=desde.isoformat(), hasta=hasta.isoformat(),
                   mensajes=[str(x['mensaje_id']) for x in filas])
-    actor = 'servicio-planificador' if identificador else 'consola-banco'
-    return store.guardar(id_plan, candidato, validacion, origen, actor)
+    actor = usuario or ('servicio-planificador' if identificador else 'consola-banco')
+    return guardar_evaluacion(store, id_plan, candidato, filas, origen, actor)
 
 
 def planificar(store, stop):

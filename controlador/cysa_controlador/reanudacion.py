@@ -1,5 +1,5 @@
 """Recupera exclusivamente un plan persistido como autorizado con MFA y aplicado."""
-from operacion.planes import huella, validar
+from operacion.planes import MODOS_DESPACHABLES, huella, validar
 from operacion.sqlserver import connection
 
 
@@ -18,8 +18,8 @@ def validar_reanudacion(row, plan_id):
         raise ValueError('Solo se puede reanudar un plan autorizado y con aplicación confirmada')
     doc, validation, mfa = row['documento'], row['validacion'], row['mfa']
     payload = row['payload']
-    if doc['plan_id'] != plan_id or doc.get('modo') != 'webster':
-        raise ValueError('Solo se reanudan planes Webster')
+    if doc['plan_id'] != plan_id or doc.get('modo') not in MODOS_DESPACHABLES:
+        raise ValueError('Solo se reanudan planes operativos')
     if not validation.get('aprobada') or validation.get('huella_plan') != huella(doc):
         raise ValueError('El plan guardado no coincide con la versión validada')
     if not mfa or not (mfa.get('acr') == '2' or set(mfa.get('amr', [])) & {'otp','mfa','hwk'}):

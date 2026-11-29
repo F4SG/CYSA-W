@@ -1,4 +1,4 @@
-"""Estado local del controlador físico para la demostración; no es una lectura óptica."""
+"""Estado local de las señales ordenadas por el controlador del banco."""
 import json
 import time
 from pathlib import Path
@@ -15,7 +15,7 @@ class TelemetriaArduino:
         if actual == self.previo and ahora - self.ultimo < 1:
             return
         snapshot = ctrl.estado().model_dump(mode='json')
-        snapshot.update(puerto=self.puerto, sesion=self.sesion,
+        snapshot.update(puerto=self.puerto, sesion=self.sesion, simulado=self.puerto is None,
                         luces=dict(zip(ctrl.cruce.grupos, ctrl.luces)) if ctrl.luces else None)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix('.tmp')

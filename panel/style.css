@@ -30,3 +30,5 @@ td.module-actions button{padding:6px 9px;margin:3px;font-size:11px}
 .signal [data-light="R"].lit{background:#ff4b50;box-shadow:0 0 9px #ff4b50}
 .signal [data-light="Y"].lit{background:#ffcf33;box-shadow:0 0 9px #ffcf33}
 .signal [data-light="G"].lit{background:#32df83;box-shadow:0 0 9px #32df83}
+#planProposalForm .proposal-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:.65rem;margin:.8rem 0;border:1px solid var(--line);border-radius:.6rem;padding:.65rem}
+#planProposalForm .proposal-fields legend{padding:0 .35rem;font-weight:700}

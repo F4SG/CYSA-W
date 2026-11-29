@@ -42,18 +42,17 @@
 <section id="planes" class="module-stack" hidden aria-label="Banco operativo S2">
   <article id="arduinoIntegration" class="card module-card" aria-labelledby="arduinoTitle">
     <div class="section-heading"><div><h2 id="arduinoTitle">Luces del Arduino</h2>
-      <p>Puerto: <strong id="arduinoPort">Sin conexión</strong> · NS = norte-sur · EO = este-oeste.</p></div>
-      <button id="arduinoProposals" type="button">Ir a propuestas</button></div>
+      <p>Controlador: <strong id="arduinoPort">Sin conexión</strong> · NS = norte-sur · EO = este-oeste.</p></div></div>
     <p id="arduinoProgress" class="status" role="status">Esperando el reporte del controlador…</p>
     <div class="arduino-summary">
       <p>Plan autorizado: <strong id="arduinoTarget">Todavía no seleccionado</strong><br>Plan activo: <strong id="arduinoActive">Sin confirmar</strong></p>
       <p>Fase reportada: <strong id="arduinoPhase">Sin confirmar</strong><br>Último reporte: <span id="arduinoTimestamp">Sin reporte</span></p>
     </div>
-    <div class="arduino-signals" aria-label="Luces ordenadas al Arduino">
+    <div class="arduino-signals" aria-label="Luces reportadas por el controlador">
       <div><strong>NS</strong><div id="arduinoLightsNS" class="signal"><span data-light="R"></span><span data-light="Y"></span><span data-light="G"></span></div><strong id="arduinoColorNS">Sin confirmar</strong></div>
       <div><strong>EO</strong><div id="arduinoLightsEO" class="signal"><span data-light="R"></span><span data-light="Y"></span><span data-light="G"></span></div><strong id="arduinoColorEO">Sin confirmar</strong></div>
     </div>
-    <p>Las luces muestran las órdenes del controlador físico. Compáralas con los LEDs; no hay lectura óptica del montaje. Puede existir un pequeño retraso de actualización.</p>
+    <p id="arduinoLightHelp">Con Arduino conectado, compara las luces reportadas con los LED del banco.</p>
     <div id="arduinoConfirmation" class="module-actions"><button id="arduinoMatch" type="button" disabled>Sí, los LEDs coinciden</button><button id="arduinoMismatch" type="button" disabled>No coinciden</button></div>
     <p id="arduinoVisual" class="status" role="status">La confirmación visual se habilita después de aplicar el plan.</p>
     <div id="arduinoFinished" hidden>
@@ -63,7 +62,10 @@
   </article>
   <article class="card module-card">
     <div class="section-heading"><div><h2>Propuestas evaluadas</h2><p>Las propuestas validadas se pueden decidir durante 15 minutos desde su evaluación.</p></div>
-      <button id="plansRefresh" type="button">Actualizar</button></div>
+      <div class="module-actions">
+        <button id="planProposalOpen" class="primary" type="button">Crear propuesta</button>
+        <button id="plansRefresh" type="button">Actualizar</button>
+      </div></div>
     <p id="plansStatus" class="status" role="status"></p>
     <div class="table" tabindex="0" role="region" aria-label="Planes semafóricos"><table>
       <thead><tr><th>Plan</th><th>Modo</th><th>Verdes NS / EO (s)</th><th>Mejora SUMO</th><th>Estado</th><th>Envío al controlador</th><th>Acciones</th></tr></thead>
@@ -150,6 +152,38 @@
     <label>Motivo del cambio <input id="configMotivo" required maxlength="240"></label><p id="configEditorStatus" class="status" role="status"></p>
     <div class="form-actions"><button id="configCancel" type="button">Cancelar</button><button id="configSave" type="submit" class="primary">Guardar configuración</button></div>
   </form>
+</dialog>
+<dialog id="planProposal" class="modal evidence-modal" aria-labelledby="planProposalTitle">
+  <div class="modal-heading"><h2 id="planProposalTitle">Crear propuesta</h2><button id="planProposalClose" type="button" class="icon-button" aria-label="Cerrar propuesta">×</button></div>
+  <p class="modal-intro">SUMO compara la propuesta con el plan fijo usando tu demanda. Para aplicar un plan validado al banco, autorízalo con MFA desde la lista.</p>
+  <form id="planProposalForm" autocomplete="off">
+    <label>Nombre de la propuesta<input name="nombre" minlength="3" maxlength="80" required></label>
+    <fieldset class="proposal-fields">
+      <legend>Demanda simulada</legend>
+      <label>Norte (autos)<input name="norte" type="number" min="0" max="3000" required></label>
+      <label>Sur (autos)<input name="sur" type="number" min="0" max="3000" required></label>
+      <label>Este (autos)<input name="este" type="number" min="0" max="3000" required></label>
+      <label>Oeste (autos)<input name="oeste" type="number" min="0" max="3000" required></label>
+      <label>Duración de la demanda (min)<input name="minutos" type="number" min="1" max="30" required></label>
+    </fieldset>
+    <fieldset class="proposal-fields">
+      <legend>Fases del plan</legend>
+      <label>Verde norte–sur (s)<input name="verde_ns" type="number" min="10" max="90" step="any" required></label>
+      <label>Verde este–oeste (s)<input name="verde_eo" type="number" min="10" max="90" step="any" required></label>
+      <label>Primer verde<select name="primero" required><option value="">Selecciona el sentido</option><option value="NS">Norte–sur</option><option value="EO">Este–oeste</option></select></label>
+    </fieldset>
+    <p class="form-help">El banco aplica su configuración técnica a los límites de verde, ámbar y todo rojo.</p>
+    <p id="planProposalStatus" class="status" role="status"></p>
+    <div class="form-actions"><button id="planProposalSubmit" type="submit" class="primary">Evaluar y guardar</button></div>
+  </form>
+  <section id="planProposalResult" hidden aria-label="Resultado de la simulación">
+    <p id="planProposalVerdict"></p>
+    <ul id="planProposalReasons" hidden></ul>
+    <div class="table" tabindex="0" role="region" aria-label="Comparación de demoras en SUMO"><table>
+      <thead><tr><th>Acceso</th><th>Fijo (s/veh)</th><th>Candidato (s/veh)</th><th>Cambio</th></tr></thead>
+      <tbody id="planProposalMetrics"></tbody>
+    </table></div>
+  </section>
 </dialog>
 <dialog id="planDecision" class="modal confirm-modal" aria-labelledby="planDecisionTitle">
   <h2 id="planDecisionTitle">Decisión del operador</h2><p id="planDecisionName" class="modal-intro"></p>

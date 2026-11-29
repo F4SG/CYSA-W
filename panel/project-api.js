@@ -3,7 +3,7 @@ import {serviceUrl} from './navigation.js';
 
 let readingConfig;
 
-export async function projectRequest(service, path, {method = 'GET', body, motivo} = {}) {
+export async function projectRequest(service, path, {method = 'GET', body, motivo, timeoutMs = 15000} = {}) {
     readingConfig ??= fetch('/config.json', {cache: 'no-store'})
         .then(response => {
             if (!response.ok) throw new Error('No se pudo leer la configuración de CYSA.');
@@ -18,7 +18,7 @@ export async function projectRequest(service, path, {method = 'GET', body, motiv
         response = await fetch(url, {
             method, headers, cache: 'no-store', redirect: 'error',
             body: body === undefined ? undefined : JSON.stringify(body),
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(timeoutMs),
         });
     } catch {
         throw new Error('El servicio no respondió. Comprueba que CYSA esté iniciado.');

@@ -8,6 +8,7 @@ CONFIG={'interseccion':'DEMO_INT_01','grupos':['NS','EO'],'conflictos':[['NS','E
 LONGITUDES={'NS':6.0,'EO':6.0}  # geometría del banco, no la decide quien solicita el plan
 TIEMPOS={'verde_min_s':10,'verde_max_s':90,'ambar_s':3,'todo_rojo_s':2}
 CRUCE_PEATONAL_S=5
+MODOS_DESPACHABLES=('webster','propuesta')
 
 def huella(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()).hexdigest()
@@ -35,7 +36,7 @@ def fases_peatonales(todo_rojo):
     ]
 
 def validar(documento):
-    if documento.get('modo') not in ('fijo','webster','emergencia'):
+    if documento.get('modo') not in (*MODOS_DESPACHABLES,'fijo','emergencia','manual'):
         raise ValueError('Modo de plan fuera del alcance del piloto')
     if documento.get('interseccion')!='DEMO_INT_01' or documento.get('prueba') is not True:
         raise ValueError('Solo se admiten planes del banco DEMO_INT_01')
@@ -44,7 +45,7 @@ def validar(documento):
     for g,t in documento['verdes'].items():
         minimo=limites['verde_min_s'] if documento.get('version')==2 else minimo_peatonal(g)
         if isinstance(t,bool) or not isinstance(t,(int,float)) or not math.isfinite(t) or not minimo<=t<=limites['verde_max_s']:
-            raise ValueError('Verde fuera de los límites técnicos')
+            raise ValueError(f'Verde {g} fuera de los límites técnicos: entre {minimo:g} y {limites["verde_max_s"]:g} s')
     if documento.get('primero') not in ('NS','EO'):raise ValueError('Grupo inicial inválido')
     cruce=cargar_interseccion({**CONFIG,'tiempos_min':{**limites,'verde_s':limites['verde_min_s']}})
     return cruce,cargar_plan(documento['plan_id'],fases(documento),cruce)

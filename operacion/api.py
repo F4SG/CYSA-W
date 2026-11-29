@@ -1,10 +1,40 @@
 import os,time
-from typing import Literal
+from datetime import datetime
+from subprocess import TimeoutExpired
+from typing import Annotated, Literal
 from uuid import UUID
 from fastapi import APIRouter,Depends,HTTPException
-from pydantic import BaseModel,ConfigDict,Field
+from pydantic import BaseModel,ConfigDict,Field,StringConstraints
 from app.auth import read_access,require_roles
 from .almacen import Almacen,EstadoInvalido
+from .generar import evaluar_propuesta, generar_manual, generar_propuesta
+
+
+class PlanManual(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    verde_ns: float = Field(strict=True, allow_inf_nan=False)
+    verde_eo: float = Field(strict=True, allow_inf_nan=False)
+
+
+class Propuesta(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    desde: datetime | None = None
+    hasta: datetime | None = None
+
+
+Cantidad = Annotated[int, Field(strict=True, ge=0, le=3000)]
+
+
+class PropuestaPanel(PlanManual):
+    nombre: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80)]
+    norte: Cantidad
+    sur: Cantidad
+    este: Cantidad
+    oeste: Cantidad
+    minutos: int = Field(strict=True, ge=1, le=30)
+    primero: Literal['NS','EO']
+
+
 class Decision(BaseModel):
     model_config=ConfigDict(extra='forbid')
     solicitud_id:UUID
@@ -19,6 +49,17 @@ def mfa_operador(claims=Depends(require_roles('operador'))):
         raise HTTPException(403,'Se requiere MFA de Keycloak; una sesión solo con contraseña no autoriza')
     return claims
 
+def evaluar_solicitud(generar, *args):
+    try:
+        return generar(*args)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+    except TimeoutExpired:
+        raise HTTPException(503, 'SUMO excedió el tiempo de simulación. Vuelve a intentarlo.') from None
+    except (OSError, ImportError):
+        raise HTTPException(503, 'SUMO no está disponible en esta instalación.') from None
+
+
 def router(store=None):
     store=store or Almacen()
     r=APIRouter(prefix='/api/operacion',tags=['Operación semafórica S2'])
@@ -26,6 +67,21 @@ def router(store=None):
         if os.environ.get('CYSA_CONTROL_ENABLED')!='true':raise HTTPException(503,'Habilita el banco S2 siguiendo controlador/INTEGRACION.md')
     @r.get('/planes',dependencies=[Depends(habilitado),Depends(read_access)])
     def listado():return {'items':store.listar()}
+    @r.post('/planes/manual', status_code=201, dependencies=[Depends(habilitado)])
+    def crear_manual(d: PlanManual, claims=Depends(read_access)):
+        return evaluar_solicitud(generar_manual, store, {'NS': d.verde_ns, 'EO': d.verde_eo}, claims['sub'])
+
+    @r.post('/planes/propuestas', status_code=201, dependencies=[Depends(habilitado)])
+    def crear_propuesta(d: Propuesta, claims=Depends(read_access)):
+        return evaluar_solicitud(generar_propuesta, store, claims['sub'], d.desde, d.hasta)
+
+    @r.post('/planes', status_code=201, dependencies=[Depends(habilitado)])
+    def evaluar_desde_panel(d: PropuestaPanel, claims=Depends(read_access)):
+        demanda = {'N': d.norte, 'S': d.sur, 'E': d.este, 'W': d.oeste}
+        verdes = {'NS': d.verde_ns, 'EO': d.verde_eo}
+        return evaluar_solicitud(evaluar_propuesta, store, claims['sub'], d.nombre, demanda,
+                                 d.minutos, verdes, d.primero)
+
     @r.get('/planes/{id}',dependencies=[Depends(habilitado),Depends(read_access)])
     def obtener(id:UUID):
         p=store.obtener(id)

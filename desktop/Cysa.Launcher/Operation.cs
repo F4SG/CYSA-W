@@ -186,10 +186,10 @@ internal sealed partial class Instance
         controllerStopFile = Path.Combine(Root, "controlador-" + Guid.NewGuid().ToString("N") + ".stop");
         var args = new List<string> { "-m", "cysa_controlador.run", "--config", "controlador/config/demo_int_01.yaml",
             "--mqtt", "--credenciales", Path.Combine(Repo,"infra/runtime/clientes/emulador.env"),
-            "--clave-planes", Path.Combine(Repo,"infra/runtime/control/clave.key"), "--stop-file", controllerStopFile };
+            "--clave-planes", Path.Combine(Repo,"infra/runtime/control/clave.key"), "--stop-file", controllerStopFile,
+            "--telemetria", Path.Combine(Repo,"infra/runtime/control/arduino-estado.json") };
         if (arduinoControllerPort is null) args.Add("--sin-placa");
-        else args.AddRange(["--puerto", arduinoControllerPort, "--telemetria", Path.Combine(Repo,"infra/runtime/control/arduino-estado.json"),
-            "--sesion", arduinoSession!]);
+        else args.AddRange(["--puerto", arduinoControllerPort, "--sesion", arduinoSession!]);
         if (arduinoControllerPort is not null && arduinoResumePlan is not null) args.AddRange(["--reanudar-plan", arduinoResumePlan]);
         apis["Controlador S2"] = Start(Venv, args, environment: environment);
     }

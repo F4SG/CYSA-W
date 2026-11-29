@@ -15,13 +15,15 @@ let renderedPlans = '';
 let decision;
 let sending = false;
 let redirecting = false;
-const modes = {webster: 'Webster', fijo: 'Plan fijo', emergencia: 'Emergencia simulada'};
+const modes = {webster: 'Webster', fijo: 'Plan fijo', emergencia: 'Emergencia simulada',
+    manual: 'Manual (SUMO)', propuesta: 'Definida en panel'};
+const operational = plan => ['webster', 'propuesta'].includes(plan.documento.modo);
 const states = {validado: 'Validado', no_aprobado: 'No aprobado', autorizado: 'Autorizado',
     rechazado: 'Rechazado', vencido: 'Vencido'};
 const evaluationLifetime = 15 * 60 * 1000;
 const expiredMessage = 'La evaluación venció; repetir la simulación';
 const unavailableMessage = 'Este plan ya no admite una decisión.';
-const expired = (plan, now = Date.now()) => plan.estado === 'validado'
+const expired = (plan, now = Date.now()) => operational(plan) && plan.estado === 'validado'
     && now - Date.parse(plan.creado) > evaluationLifetime;
 
 function drawPlans() {
@@ -32,10 +34,11 @@ function drawPlans() {
         const doc = plan.documento;
         const gain = plan.validacion.mejora_porcentaje;
         const evaluationExpired = expired(plan, now);
-        const canDecide = doc.modo === 'webster' && plan.estado === 'validado' && !evaluationExpired && !resolved.has(plan.id);
+        const canDecide = operational(plan) && plan.estado === 'validado' && !evaluationExpired && !resolved.has(plan.id);
         available ||= canDecide;
+        const name = doc.nombre || plan.origen?.caso;
         const row = rowCells([
-            plan.origen?.caso ? plan.origen.caso + ' · ' + doc.plan_id : doc.plan_id, modes[doc.modo] || 'Histórico', `${doc.verdes.NS} / ${doc.verdes.EO}`,
+            name ? name + ' · ' + doc.plan_id : doc.plan_id, modes[doc.modo] || 'Histórico', `${doc.verdes.NS} / ${doc.verdes.EO}`,
             Number.isFinite(gain) ? gain.toFixed(2) + ' %' : null,
             evaluationExpired ? 'Vencido' : states[plan.estado] || plan.estado,
             [plan.estado_envio || 'Sin envío', plan.detalle_envio].filter(Boolean).join(' · '),
@@ -151,6 +154,71 @@ export function restoreDecision(draft) {
     if (oidc.hasRole('operador')) openDecision(draft, true);
 }
 
+function showSimulationResult(plan) {
+    const {referencia, candidato, motivos, aprobada, semilla, vehiculos} = plan.validacion;
+    const format = new Intl.NumberFormat('es', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const labels = {total: 'Total', N: 'Norte', S: 'Sur', E: 'Este', W: 'Oeste'};
+    const rows = Object.entries(labels).map(([key, label]) => {
+        const before = referencia[key];
+        const after = candidato[key];
+        const change = before > 0 ? format.format(100 * (after - before) / before) + ' %'
+            : (before === 0 && after === 0 ? '0 %' : null);
+        return rowCells([label, Number.isFinite(before) ? format.format(before) : null,
+            Number.isFinite(after) ? format.format(after) : null, change]);
+    });
+    const {plan_id, verdes} = plan.documento;
+    $('planProposalVerdict').textContent = `${aprobada ? 'Validado en SUMO' : 'No aprobado'} · ${plan_id} · Verdes NS / EO ${verdes.NS} / ${verdes.EO} s · ${vehiculos} vehículos · semilla ${semilla}`;
+    const reasons = $('planProposalReasons');
+    reasons.replaceChildren(...motivos.map(reason => {
+        const item = document.createElement('li');
+        item.textContent = reason;
+        return item;
+    }));
+    reasons.hidden = !motivos.length;
+    $('planProposalMetrics').replaceChildren(...rows);
+    $('planProposalResult').hidden = false;
+}
+
+function initPlanCreation() {
+    const dialog = $('planProposal');
+    const form = $('planProposalForm');
+    const status = $('planProposalStatus');
+    const submit = $('planProposalSubmit');
+    const close = $('planProposalClose');
+    const fields = [...form.querySelectorAll('input, select')];
+    $('planProposalOpen').onclick = () => {
+        $('planProposalResult').hidden = true;
+        setStatus(status);
+        dialog.showModal();
+    };
+    close.onclick = () => dialog.close();
+    dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault(); });
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        const body = Object.fromEntries(fields.map(field => [
+            field.name, field.type === 'number' ? field.valueAsNumber : field.value.trim(),
+        ]));
+        submit.disabled = close.disabled = true;
+        for (const field of fields) field.disabled = true;
+        $('planProposalResult').hidden = true;
+        setStatus(status, 'Simulando el plan fijo y el candidato…');
+        try {
+            const plan = await operation('operacion/planes', {method: 'POST', body, timeoutMs: 195000});
+            showSimulationResult(plan);
+            setStatus(status, 'Propuesta guardada.');
+            form.reset();
+            await loading;
+            await loadPlans();
+        } catch (error) {
+            setStatus(status, error.message, true);
+        } finally {
+            submit.disabled = close.disabled = false;
+            for (const field of fields) field.disabled = false;
+        }
+    };
+}
+
 async function openEvidence(plan) {
     $('planEvidenceTitle').textContent = plan.documento.plan_id;
     $('planEvidenceData').textContent = '';
@@ -169,6 +237,7 @@ async function openEvidence(plan) {
 
 export function initPlans() {
     initArduinoGuide();
+    initPlanCreation();
     $('plansRefresh').onclick = () => Promise.all([loadPlans(), loadArduino()]);
     const dialog = $('planDecision');
     $('planDecisionCancel').onclick = () => { if (!sending) dialog.close(); };

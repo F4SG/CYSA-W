@@ -127,12 +127,12 @@ def main(argv=None):
     p.add_argument('--stop-file', type=Path, help='Detener cuando exista este archivo')
     p.add_argument('--clave-planes',type=Path,help='Clave del banco para recibir planes firmados por MQTT')
     p.add_argument('--recibos',type=Path,default=REPO/'resultados/controlador/recibos.json')
-    p.add_argument('--telemetria',type=Path,help='Estado local del banco Arduino para la vista autenticada')
+    p.add_argument('--telemetria',type=Path,help='Estado local del banco para la vista autenticada')
     p.add_argument('--sesion',help='Identificador de la demostración iniciada por el lanzador')
     p.add_argument('--reanudar-plan',help='Recuperar de SQL Server un plan ya autorizado con MFA y aplicado')
     a = p.parse_args(argv)
-    if a.telemetria and (not a.puerto or not a.sesion):
-        p.error('La telemetría Arduino requiere --puerto y --sesion')
+    if a.telemetria and a.puerto and not a.sesion:
+        p.error('La telemetría de una placa requiere --sesion')
     try:
         datos, cruce, plan_centro, plan_local = cargar_config(a.config)
         if a.reanudar_plan:

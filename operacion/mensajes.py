@@ -2,7 +2,7 @@
 import hashlib,hmac,json,os,secrets,time
 from pathlib import Path
 from uuid import UUID
-from .planes import huella,validar
+from .planes import MODOS_DESPACHABLES,huella,validar
 
 def clave(path):
     data=Path(path).read_bytes()
@@ -26,7 +26,8 @@ def verificar(raw,key,ahora=None):
     UUID(d['solicitud_id'])
     if d.get('tipo')=='plan':
         if d.get('mfa_verificado') is not True or not d.get('usuario'):raise ValueError('Falta autorización MFA')
-        if d['plan'].get('modo')!='webster':raise ValueError('Solo se despachan planes Webster')
+        if d['plan'].get('modo') not in MODOS_DESPACHABLES:
+            raise ValueError('Solo se despachan planes Webster o propuestas operativas')
         validar(d['plan'])
         if huella(d['plan'])!=d.get('huella_plan'):raise ValueError('El plan cambió después de validarse')
     elif d.get('tipo')!='confirmacion':raise ValueError('Tipo no admitido')

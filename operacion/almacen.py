@@ -1,7 +1,7 @@
 """Persistencia transaccional del banco S2 en SQL Server; independiente de Web III."""
 import json,time
 from pathlib import Path
-from .planes import huella
+from .planes import MODOS_DESPACHABLES,huella
 from .sqlserver import connection as sql_connection,crear_base
 
 def Jsonb(value):return json.dumps(value,ensure_ascii=True,allow_nan=False)
@@ -121,8 +121,8 @@ class Almacen:
             if p['estado']!='validado' or not p['validacion']['aprobada'] or p['validacion']['huella_plan']!=huella(p['documento']):
                 raise EstadoInvalido('Se requiere esta versión validada, vigente y sin decisión')
             if (time.time()-p['creado'].timestamp())>900:raise EstadoInvalido('La evaluación venció; repetir la simulación')
-            if p['documento'].get('modo')!='webster':
-                raise EstadoInvalido('Solo las propuestas Webster admiten decisiones operativas')
+            if p['documento'].get('modo') not in MODOS_DESPACHABLES:
+                raise EstadoInvalido('Solo las propuestas operativas admiten decisiones')
             now=time.time()
             c.execute('INSERT INTO control_decisiones(solicitud_id,plan_id,usuario,accion,motivo,mfa) VALUES(%s,%s,%s,%s,%s,%s)',
                       (solicitud,id,usuario,accion,motivo,Jsonb(mfa)))
@@ -137,7 +137,9 @@ class Almacen:
         return False
     def pendientes(self):
         with self.connection() as c:
-            return c.execute("SELECT * FROM control_envios WHERE estado IN ('pendiente','enviado') AND JSON_VALUE(payload,'$.plan.modo')='webster' ORDER BY actualizado LIMIT 20").fetchall()
+            return c.execute("""SELECT * FROM control_envios WHERE estado IN ('pendiente','enviado')
+                AND JSON_VALUE(payload,'$.plan.modo') IN (%s,%s) ORDER BY actualizado LIMIT 20""",
+                MODOS_DESPACHABLES).fetchall()
     def envio(self,id,estado,detalle=''):
         with self.connection() as c:
             c.execute("UPDATE control_envios SET estado=%s,detalle=%s,intentos=intentos+1,actualizado=now() WHERE solicitud_id=%s AND estado IN ('pendiente','enviado')",(estado,detalle,id))

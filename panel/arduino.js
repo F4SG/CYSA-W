@@ -1,4 +1,4 @@
-import {arduinoSessionFromReport, hasCurrentArduinoLights, integrationState, isArduinoSession} from './arduino-state.js';
+import {arduinoSessionFromReport, hasCurrentArduinoLights, hasCurrentSimulation, integrationState, isArduinoSession} from './arduino-state.js';
 
 const $ = id => document.getElementById(id);
 const key = 'cysa.arduino-integration';
@@ -23,15 +23,16 @@ function observeArduino(board) {
     saveSession(detected);
 }
 let lastProof;
-export const arduinoGuided = () => Boolean(session);
-export const arduinoTargetId = () => session?.target?.id;
+let simulated = false;
+let simulatedTarget;
+export const arduinoGuided = () => Boolean(simulated ? simulatedTarget : session);
+export const arduinoTargetId = () => simulated ? simulatedTarget?.id : session?.target?.id;
 
 function renderVisualConfirmation() {
-    const complete = session?.visual === true && lastProof === 'applied';
-    $('arduinoTitle').textContent = complete ? 'Prueba completada correctamente' : 'Luces del Arduino';
-    $('arduinoConfirmation').hidden = !session || complete;
-    $('arduinoVisual').hidden = !session;
-    $('arduinoProposals').hidden = complete;
+    const complete = !simulated && session?.visual === true && lastProof === 'applied';
+    $('arduinoTitle').textContent = complete ? 'Prueba completada correctamente' : simulated ? 'Luces del banco simulado' : 'Luces del Arduino';
+    $('arduinoConfirmation').hidden = simulated || !session || complete;
+    $('arduinoVisual').hidden = simulated || !session;
     $('arduinoFinished').hidden = !complete;
     if (complete) {
         $('arduinoVisual').textContent = 'Conexión, autorización MFA, aplicación del plan y LEDs verificados. No quedan pasos pendientes en esta prueba.';
@@ -44,7 +45,6 @@ function renderVisualConfirmation() {
 }
 
 export function initArduinoGuide() {
-    $('arduinoProposals').onclick = () => $('plansBody').closest('article').scrollIntoView({behavior: 'smooth'});
     $('arduinoReturn').onclick = () => { location.hash = 'conteos'; };
     for (const [id, answer] of [['arduinoMatch', true], ['arduinoMismatch', false]]) {
         $(id).onclick = () => {
@@ -57,8 +57,9 @@ export function initArduinoGuide() {
 }
 
 export function followArduinoPlan(plan) {
-    if (!session) return;
-    saveSession({...session, target: {id: plan.id, plan: plan.documento.plan_id}, visual: undefined});
+    const target = {id: plan.id, plan: plan.documento.plan_id};
+    simulatedTarget = target;
+    if (session && !simulated) saveSession({...session, target, visual: undefined});
     lastProof = 'waiting';
     renderVisualConfirmation();
     $('arduinoIntegration').scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -66,13 +67,34 @@ export function followArduinoPlan(plan) {
 
 export function renderArduinoGuide(plans, board) {
     observeArduino(board);
-    const proof = integrationState(session, session?.target, plans, board);
+    simulated = hasCurrentSimulation(board);
+    const target = simulated ? simulatedTarget : session?.target;
+    const simulatedPlan = simulated && plans.find(row => row.id === target?.id);
+    let proof = integrationState(session, target, plans, board);
+    if (simulated) {
+        if (board.fase_actual === 'INTERMITENTE') {
+            proof = {kind:'error', text:'El banco simulado reportó una falla.'};
+        } else if (board.estado_controlador !== 'conectado') {
+            proof = {kind:'offline', text:'Banco simulado en modo local. Esperando comunicación con el centro.'};
+        } else if (['rechazado', 'caducado'].includes(simulatedPlan?.estado_envio)) {
+            proof = {kind:'error', text:'El banco simulado no aplicó el plan. ' + (simulatedPlan.detalle_envio || simulatedPlan.estado_envio)};
+        } else if (simulatedPlan?.estado_envio === 'aplicado' && board.plan_activo === target.plan) {
+            proof = {kind:'simulated', text:'Plan aplicado en el banco simulado. Las luces siguen la fase del controlador.'};
+        } else if (target) {
+            proof = {kind:'waiting', text:'Esperando que el banco simulado reporte el plan autorizado como activo.'};
+        } else {
+            proof = {kind:'simulated', text:'Banco simulado en vivo. Autoriza una propuesta para seguir sus fases.'};
+        }
+    }
     lastProof = proof.kind;
     $('arduinoProgress').textContent = proof.text;
     $('arduinoProgress').classList.toggle('error', ['offline','error'].includes(proof.kind));
-    $('arduinoPort').textContent = session?.port || 'Sin conexión';
-    $('arduinoTarget').textContent = session?.target?.plan || 'Todavía no seleccionado';
-    const current = hasCurrentArduinoLights(session, board);
+    $('arduinoPort').textContent = simulated ? 'MMU simulada' : session?.port || 'Sin conexión';
+    $('arduinoTarget').textContent = target?.plan || 'Todavía no seleccionado';
+    $('arduinoLightHelp').textContent = simulated
+        ? 'Vista en vivo de las órdenes del controlador en software.'
+        : 'Las luces son las órdenes del controlador. Compáralas con los LED del banco.';
+    const current = simulated || hasCurrentArduinoLights(session, board);
     $('arduinoActive').textContent = current ? board.plan_activo : 'Sin confirmar';
     $('arduinoPhase').textContent = current ? board.fase_actual : 'Sin confirmar';
     $('arduinoTimestamp').textContent = board?.timestamp ? new Date(board.timestamp).toLocaleTimeString('es') : 'Sin reporte';

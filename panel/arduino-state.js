@@ -18,6 +18,10 @@ export function hasCurrentArduinoLights(session, board, now = Date.now()) {
         && board.estado_controlador === 'conectado' && board.fase_actual !== 'INTERMITENTE';
 }
 
+export function hasCurrentSimulation(board, now = Date.now()) {
+    return board?.simulado === true && hasRecentReport(board, now);
+}
+
 // La autorización sola no acredita ejecución ni una conexión física vigente.
 export function integrationState(session, target, plans, board, now = Date.now()) {
     if (!session) return {kind: 'idle', text: 'Sin conexión física reciente. En el lanzador, pulsa Probar Arduino y continúa con la integración.'};
