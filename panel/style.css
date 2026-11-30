@@ -20,6 +20,16 @@ td.module-actions button{padding:6px 9px;margin:3px;font-size:11px}
 .modal textarea:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 .evidence-modal{width:min(760px,calc(100vw - 32px))}
 .evidence-modal pre{background:var(--surface-soft);border:1px solid var(--line);border-radius:8px;padding:14px;max-height:48vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#planProposal .form-actions{flex-wrap:wrap}
+.tracking-modal{width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto}
+.tracking-plan-id{overflow-wrap:anywhere}
+.tracking-step{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-top:12px}
+.tracking-step h3{margin:0;font-size:15px}
+.tracking-step p{margin:6px 0 0;font-weight:600}
+.tracking-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px 20px;margin:10px 0 0}
+.tracking-fields:empty{display:none}
+.tracking-fields dt{color:var(--muted);font-size:12px}
+.tracking-fields dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 @media(max-width:500px){nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}nav button{width:100%}}
 #assetFields small{font-size:10px;color:var(--muted);font-weight:400}#inventoryStatus:not(:empty){margin-bottom:16px}#assetError{color:var(--amber,var(--text))}#assetForm .form-actions{flex-wrap:wrap}
 /* Seguimiento del banco físico: las luces solo se encienden con telemetría reciente. */

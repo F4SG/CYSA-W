@@ -15,6 +15,8 @@ let renderedPlans = '';
 let decision;
 let sending = false;
 let redirecting = false;
+let trackingTimer;
+let trackingRequest;
 const modes = {webster: 'Webster', fijo: 'Plan fijo', emergencia: 'Emergencia simulada',
     manual: 'Manual (SUMO)', propuesta: 'Definida en panel'};
 const operational = plan => ['webster', 'propuesta'].includes(plan.documento.modo);
@@ -45,7 +47,7 @@ function drawPlans() {
         ]);
         const buttons = row.insertCell();
         buttons.className = 'module-actions';
-        const operations = [['Evidencia', () => openEvidence(plan)]];
+        const operations = [['Ver seguimiento', () => openTracking(plan)], ['Evidencia', () => openEvidence(plan)]];
         if (canDecide && oidc.hasRole('operador')) {
             for (const [label, accion] of [['Autorizar', 'autorizar'], ['Rechazar', 'rechazar']]) {
                 operations.push([label, () => openDecision({id: plan.id, label: doc.plan_id, accion}),
@@ -186,9 +188,41 @@ function initPlanCreation() {
     const submit = $('planProposalSubmit');
     const close = $('planProposalClose');
     const fields = [...form.querySelectorAll('input, select')];
+    const sumoStatus = $('planProposalSumoStatus');
+    const sumoButtons = [[$('planProposalSumoCandidate'), 'propuesta', 'la propuesta'],
+        [$('planProposalSumoFixed'), 'fijo', 'el plan fijo']];
+    let savedPlanId;
+    let openingSumo = false;
+
+    function updateSumoButtons() {
+        for (const [button] of sumoButtons) button.disabled = !savedPlanId || submit.disabled || openingSumo;
+    }
+
+    for (const [button, scenario, label] of sumoButtons) {
+        button.onclick = async () => {
+            if (button.disabled) return;
+            const id = savedPlanId;
+            openingSumo = true;
+            updateSumoButtons();
+            setStatus(sumoStatus, `Abriendo ${label} en SUMO…`);
+            try {
+                await operation(`operacion/planes/${encodeURIComponent(id)}/sumo/${scenario}`, {method: 'POST'});
+                if (savedPlanId === id && dialog.open)
+                    setStatus(sumoStatus, 'Pulsa Reproducir en SUMO para iniciar la corrida.');
+            } catch (error) {
+                if (savedPlanId === id && dialog.open) setStatus(sumoStatus, error.message, true);
+            } finally {
+                openingSumo = false;
+                updateSumoButtons();
+            }
+        };
+    }
     $('planProposalOpen').onclick = () => {
         $('planProposalResult').hidden = true;
+        savedPlanId = null;
+        updateSumoButtons();
         setStatus(status);
+        setStatus(sumoStatus);
         dialog.showModal();
     };
     close.onclick = () => dialog.close();
@@ -200,13 +234,17 @@ function initPlanCreation() {
             field.name, field.type === 'number' ? field.valueAsNumber : field.value.trim(),
         ]));
         submit.disabled = close.disabled = true;
+        savedPlanId = null;
+        updateSumoButtons();
         for (const field of fields) field.disabled = true;
         $('planProposalResult').hidden = true;
+        setStatus(sumoStatus);
         setStatus(status, 'Simulando el plan fijo y el candidato…');
         try {
             const plan = await operation('operacion/planes', {method: 'POST', body, timeoutMs: 195000});
             showSimulationResult(plan);
-            setStatus(status, 'Propuesta guardada.');
+            savedPlanId = plan.id;
+            setStatus(status, 'Propuesta guardada. Ya puedes abrir las dos corridas en SUMO.');
             form.reset();
             await loading;
             await loadPlans();
@@ -214,9 +252,98 @@ function initPlanCreation() {
             setStatus(status, error.message, true);
         } finally {
             submit.disabled = close.disabled = false;
+            updateSumoButtons();
             for (const field of fields) field.disabled = false;
         }
     };
+}
+
+const trackingNumber = new Intl.NumberFormat('es', {maximumFractionDigits: 2});
+const trackingDate = new Intl.DateTimeFormat('es', {dateStyle: 'short', timeStyle: 'medium'});
+const dispatchLabels = {pendiente: 'Pendiente de envío', enviado: 'Enviado · esperando recibo',
+    aplicado: 'Aplicado · recibo confirmado', rechazado: 'Envío rechazado por el controlador', caducado: 'Envío caducado'};
+
+function trackingFields(id, fields) {
+    const rows = fields.map(([label, value]) => {
+        const group = document.createElement('div');
+        const term = document.createElement('dt');
+        const description = document.createElement('dd');
+        term.textContent = label;
+        description.textContent = value ?? 'Sin dato registrado';
+        group.append(term, description);
+        return group;
+    });
+    $(id).replaceChildren(...rows);
+}
+
+function renderTracking(plan) {
+    const validation = plan.validacion;
+    const candidate = modes[plan.documento.modo] ?? 'Candidato';
+    const baseline = plan.documento.modo === 'emergencia' ? 'Plan vigente' : 'Plan fijo';
+    const number = (value, unit) => Number.isFinite(value) ? trackingNumber.format(value) + unit : null;
+    const date = value => Number.isFinite(Date.parse(value)) ? trackingDate.format(new Date(value)) : null;
+    $('trackingVerdict').textContent = validation.aprobada === true ? 'Validado en SUMO'
+        : validation.aprobada === false ? 'No aprobado por SUMO' : 'Validación sin resultado registrado';
+    trackingFields('trackingSimulation', [
+        [baseline, number(validation.referencia?.total, ' s/vehículo')],
+        [candidate, number(validation.candidato?.total, ' s/vehículo')],
+        ['Mejora global', number(validation.mejora_porcentaje, ' %')],
+        ['Demanda completada', number(validation.vehiculos, ' vehículos')],
+        ['Duración del escenario', number(validation.duracion_s, ' s')],
+        ['Semilla', validation.semilla],
+    ]);
+    const reasons = validation.motivos ?? [];
+    $('trackingReasons').replaceChildren(...reasons.map(reason => {
+        const item = document.createElement('li');
+        item.textContent = reason;
+        return item;
+    }));
+    $('trackingReasons').hidden = !reasons.length;
+
+    const decisions = {autorizar: 'Autorizado por el operador', rechazar: 'Rechazado por el operador'};
+    $('trackingDecisionStatus').textContent = decisions[plan.accion]
+        || (expired(plan) ? 'Plazo de decisión vencido' : 'Sin decisión registrada');
+    trackingFields('trackingDecision', plan.accion ? [
+        ['Usuario', plan.usuario], ['Fecha y hora', date(plan.decision_creada)], ['Motivo', plan.motivo],
+    ] : []);
+
+    const status = plan.estado_envio;
+    const dispatch = dispatchLabels[status] ?? (status || 'Sin envío al controlador');
+    const statusElement = $('trackingDispatchStatus');
+    if (statusElement.textContent !== dispatch) statusElement.textContent = dispatch;
+    trackingFields('trackingDispatch', plan.envio_solicitud_id ? [
+        ['ID del plan', plan.documento.plan_id],
+        ['ID de la solicitud', plan.envio_solicitud_id],
+        [status === 'aplicado' ? 'Fecha y hora del recibo' : 'Última actualización', date(plan.envio_actualizado)],
+        ...(plan.detalle_envio ? [['Detalle', plan.detalle_envio]] : []),
+    ] : []);
+}
+
+function openTracking(plan) {
+    const dialog = $('planTracking');
+    const status = $('planTrackingStatus');
+    const request = Symbol();
+    trackingRequest = request;
+    clearTimeout(trackingTimer);
+    $('planTrackingId').textContent = plan.documento.plan_id;
+    $('planTrackingContent').hidden = true;
+    setStatus(status, 'Cargando seguimiento…');
+    dialog.showModal();
+
+    async function refresh() {
+        try {
+            const latest = await operation(`operacion/planes/${encodeURIComponent(plan.id)}`);
+            if (trackingRequest !== request || !dialog.open) return;
+            renderTracking(latest);
+            $('planTrackingContent').hidden = false;
+            setStatus(status);
+            if (['pendiente', 'enviado'].includes(latest.estado_envio)) trackingTimer = setTimeout(refresh, 2000);
+        } catch (error) {
+            if (trackingRequest === request && dialog.open) setStatus(status, error.message, true);
+        }
+    }
+
+    refresh();
 }
 
 async function openEvidence(plan) {
@@ -249,6 +376,11 @@ export function initPlans() {
         setStatus($('planDecisionStatus'));
     });
     $('planEvidenceClose').onclick = () => $('planEvidence').close();
+    $('planTrackingClose').onclick = () => $('planTracking').close();
+    $('planTracking').addEventListener('close', () => {
+        trackingRequest = null;
+        clearTimeout(trackingTimer);
+    });
     $('planDecisionForm').onsubmit = async event => {
         event.preventDefault();
         if (sending || !dialog.open || !decision) return;

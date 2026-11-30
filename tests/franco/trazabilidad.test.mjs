@@ -46,3 +46,40 @@ test('la solicitud HTTP conserva motivos con tildes', async () => {
     await context.projectRequest('webApiBase','/api/proyecto/configuraciones',{method:'POST',body:{},motivo:'Ajuste de ámbar'});
     assert.equal(decodeURIComponent(headers['X-CYSA-Motivo']),'Ajuste de ámbar');
 });
+
+test('seguimiento distingue validación, rechazo del operador y recibo real', async () => {
+    const source = await readFile(resolve(panel, 'planes.js'), 'utf8');
+    const fields = new Map();
+    const node = () => ({
+        children: [], textContent: '',
+        append(...children) { this.children.push(...children); },
+        replaceChildren(...children) { this.children = children; },
+    });
+    const field = id => {
+        if (!fields.has(id)) fields.set(id, node());
+        return fields.get(id);
+    };
+    const context = {document: {getElementById: field, createElement: node}};
+    runInNewContext(source.replace(/^import .*;$/gm, '').replace(/^export /gm, ''), context);
+    const plan = {
+        documento: {modo: 'webster', plan_id: 'OP_PRUEBA'}, estado: 'no_aprobado',
+        validacion: {referencia: {total: 16.22}, candidato: {total: 13.53}, aprobada: false},
+    };
+    context.renderTracking(plan);
+    assert.equal(field('trackingVerdict').textContent, 'No aprobado por SUMO');
+    assert.equal(field('trackingDecisionStatus').textContent, 'Sin decisión registrada');
+
+    plan.validacion.aprobada = true;
+    context.renderTracking({...plan, estado: 'rechazado', accion: 'rechazar', usuario: 'operador', motivo: 'Decisión de prueba'});
+    assert.equal(field('trackingDecisionStatus').textContent, 'Rechazado por el operador');
+    assert.equal(field('trackingDispatchStatus').textContent, 'Sin envío al controlador');
+    assert.equal(field('trackingDispatch').children.length, 0);
+
+    context.renderTracking({...plan, estado: 'autorizado', accion: 'autorizar', estado_envio: 'aplicado',
+        envio_solicitud_id: 'solicitud-confirmada', envio_actualizado: '2026-11-30T18:00:00Z'});
+    assert.match(field('trackingDispatchStatus').textContent, /recibo confirmado/);
+    const receipt = field('trackingDispatch').children.map(group => group.children.map(child => child.textContent));
+    assert.deepEqual(receipt.slice(0, 2), [['ID del plan', 'OP_PRUEBA'], ['ID de la solicitud', 'solicitud-confirmada']]);
+    assert.equal(receipt[2][0], 'Fecha y hora del recibo');
+    assert.notEqual(receipt[2][1], 'Sin dato registrado');
+});

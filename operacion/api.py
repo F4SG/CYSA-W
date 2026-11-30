@@ -8,6 +8,7 @@ from pydantic import BaseModel,ConfigDict,Field,StringConstraints
 from app.auth import read_access,require_roles
 from .almacen import Almacen,EstadoInvalido
 from .generar import evaluar_propuesta, generar_manual, generar_propuesta
+from .reproduccion import abrir_sumo, config_reproduccion
 
 
 class PlanManual(BaseModel):
@@ -87,6 +88,24 @@ def router(store=None):
         p=store.obtener(id)
         if not p:raise HTTPException(404,'Plan inexistente')
         return p
+    @r.post('/planes/{id}/sumo/{caso}', status_code=202, dependencies=[Depends(habilitado),Depends(read_access)])
+    def reproducir_sumo(id: UUID, caso: Literal['fijo', 'propuesta']):
+        plan = store.obtener(id)
+        if not plan or plan['origen'].get('fuente') != 'propuesta-panel':
+            raise HTTPException(404, 'No se encontró la evaluación de esta propuesta.')
+        config = config_reproduccion(id, caso)
+        if not config.is_file():
+            raise HTTPException(404, 'No hay una corrida guardada para este plan. Vuelve a evaluar la propuesta.')
+        try:
+            proceso = abrir_sumo(config, plan['validacion']['semilla'])
+        except (OSError, ImportError):
+            raise HTTPException(503, 'SUMO-GUI no se pudo iniciar en el equipo que ejecuta CYSA.') from None
+        try:
+            proceso.wait(timeout=0.5)
+        except TimeoutExpired:
+            return {'abierto': True}
+        raise HTTPException(503, 'SUMO-GUI se cerró antes de cargar la corrida.')
+
     @r.get('/planes/{id}/auditoria',dependencies=[Depends(habilitado),Depends(read_access)])
     def auditoria(id:UUID):return store.auditoria(id)
     @r.post('/planes/{id}/decisiones',dependencies=[Depends(habilitado)])

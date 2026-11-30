@@ -6,6 +6,9 @@ from xml.etree.ElementTree import parse,SubElement
 from sumo_base import EscenarioSUMOBuilder,binary,demo_network
 from cysa_controlador.secuenciador import Secuenciador
 from .planes import ACCESOS,huella,minimo_peatonal,referencia,validar
+from .reproduccion import conservar_corridas
+
+SEMILLA_SUMO = 42
 
 def _escribir_demanda(filas,path):
     campos=['interseccion','acceso','carril','clase','cantidad','inicio','fin','prueba']
@@ -89,7 +92,7 @@ def _ejecutar(filas,d,out,evento=None,vigente=None):
     root.insert(indice,persona)
     rutas.write(esc.rutas,encoding='utf-8',xml_declaration=True)
     trip=out/'tripinfo.xml'
-    command=[binary('sumo'),'-c',str(esc.config), '--seed','42','--tripinfo-output',str(trip),
+    command=[binary('sumo'),'-c',str(esc.config), '--seed',str(SEMILLA_SUMO),'--tripinfo-output',str(trip),
              '--tripinfo-output.write-unfinished','true','--no-step-log','true','--duration-log.disable','true']
     result=subprocess.run(command,capture_output=True,text=True,timeout=90)
     if result.returncode:raise ValueError('SUMO no pudo completar el escenario; no se autoriza el plan')
@@ -104,37 +107,43 @@ def _ejecutar(filas,d,out,evento=None,vigente=None):
     peat= parse(trip).getroot().find("personinfo[@id='peaton_prueba']/walk")
     if peat is None or float(peat.get('arrival','-1'))<0:
         raise ValueError('SUMO no completó el cruce peatonal de prueba')
-    return {k:sum(v)/len(v) for k,v in metrics.items()},completados,transicion
+    return {k:sum(v)/len(v) for k,v in metrics.items()},completados,transicion,fin
 
-def evaluar(filas,plan,*,vigente=None):
+def evaluar(filas,plan,*,vigente=None,reproduccion=None):
     # Nunca acepta métricas suministradas por un cliente como evidencia de ejecución.
     vigente=vigente or referencia()
-    with TemporaryDirectory(prefix='cysa-sumo-operacion-') as temp:
+    if reproduccion is not None:
+        reproduccion.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='cysa-sumo-operacion-', dir=reproduccion.parent if reproduccion else None) as temp:
         emergencia=plan['modo']=='emergencia'
         base=vigente if emergencia else referencia()
-        a,n,_=_ejecutar(filas,base,Path(temp)/'base')
+        a,n,_,duracion=_ejecutar(filas,base,Path(temp)/'base')
         evento=None
         if emergencia:
             evento=max(0,vigente['verdes'][vigente['primero']]-.5)
-        b,_,transicion=_ejecutar(filas,plan,Path(temp)/'candidato',evento,vigente)
+        b,_,transicion,duracion_candidato=_ejecutar(filas,plan,Path(temp)/'candidato',evento,vigente)
+        if duracion != duracion_candidato:
+            raise ValueError('Los dos planes requieren la misma duración de simulación')
         despeje=None
         if emergencia:
             fases,_=secuencia_sumo(vigente,600)
             transcurrido=0
-            for duracion,fase in fases:
+            for duracion_fase,fase in fases:
                 if fase.peatonal=='despeje':
                     break
-                transcurrido+=duracion
+                transcurrido+=duracion_fase
             else:
                 raise ValueError('El plan vigente no contiene despeje peatonal')
-            _,_,despeje=_ejecutar(filas,plan,Path(temp)/'emergencia-peatonal',transcurrido+1,vigente)
+            _,_,despeje,_=_ejecutar(filas,plan,Path(temp)/'emergencia-peatonal',transcurrido+1,vigente)
+        if reproduccion is not None:
+            conservar_corridas(Path(temp), reproduccion)
     motivos=[]
     mejora=100*(a['total']-b['total'])/max(a['total'],.001)
     for acceso in ACCESOS:
         if acceso in a and b[acceso]-a[acceso]>a[acceso]*.15:motivos.append('Aumento superior al 15 % en '+acceso)
     validar(plan)
     return {'aprobada':not motivos,'motivos':motivos,'referencia':a,'candidato':b,
-            'mejora_porcentaje':mejora,'vehiculos':n,'semilla':42,'sumo_real':True,
+            'mejora_porcentaje':mejora,'vehiculos':n,'semilla':SEMILLA_SUMO,'duracion_s':duracion,'sumo_real':True,
             'huella_plan':huella(plan),'minimo_peatonal':minimo_peatonal('NS'),
             'cruce_peatonal_sumo':True,
             'prioridad_emergencia':{'plan_previo':vigente['plan_id'],'sin_despeje':transicion,'con_despeje':despeje} if emergencia else None}

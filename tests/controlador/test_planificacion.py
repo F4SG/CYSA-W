@@ -1,6 +1,9 @@
 from datetime import datetime,timedelta,timezone
 from copy import deepcopy
 import importlib.util
+import subprocess
+from uuid import UUID
+from xml.etree.ElementTree import parse
 import pytest
 from operacion.planes import proponer,validar,minimo_peatonal,huella
 
@@ -41,8 +44,8 @@ def test_micros_integran_la_demanda_sin_modo_de_prioridad():
 def test_webster_no_exige_mejora_global_y_limita_empeoramiento_por_acceso(monkeypatch, demora_acceso, aprobada):
     from operacion import simular
 
-    resultados = iter([({'total': 100, 'N': 100}, 240, None),
-                       ({'total': 95, 'N': demora_acceso}, 240, None)])
+    resultados = iter([({'total': 100, 'N': 100}, 240, None, 1200),
+                       ({'total': 95, 'N': demora_acceso}, 240, None, 1200)])
     monkeypatch.setattr(simular, '_ejecutar', lambda *args: next(resultados))
     filas = demanda()
     evaluacion = simular.evaluar(filas, proponer(filas))
@@ -55,8 +58,69 @@ def test_sumo_real_completa_demanda_y_mide_reduccion_sin_perjudicar_accesos():
     from operacion.simular import evaluar
     r=demanda();p=proponer(r);v=evaluar(r,p)
     assert v['sumo_real'] and v['aprobada'] and v['mejora_porcentaje']>=10
+    assert v['duracion_s'] > 0 and v['semilla'] == 42
     assert v['vehiculos']==240 and v['huella_plan']==huella(p)
     assert all(v['candidato'][a]<=v['referencia'][a]*1.15+.001 for a in ('N','S','E','W'))
+
+
+@pytest.mark.skipif(importlib.util.find_spec('sumolib') is None, reason='SUMO no instalado')
+def test_propuesta_del_panel_reproduce_ambas_corridas_guardadas(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.auth import principal
+    from operacion import api, generar
+    from operacion.reproduccion import config_reproduccion
+    from operacion.servidor import create_app
+    from sumo_base import binary
+
+    class Store:
+        def guardar(self, id, documento, validacion, origen, usuario):
+            self.plan = dict(id=id, documento=documento, validacion=validacion, origen=origen)
+            return self.plan
+
+        def obtener(self, id):
+            return self.plan if id == self.plan['id'] else None
+
+    class Identity:
+        def verify(self, claims, allowed):
+            pass
+
+    class Gui:
+        def wait(self, timeout):
+            raise subprocess.TimeoutExpired('sumo-gui', timeout)
+
+    launched = []
+
+    def abrir(config, seed):
+        launched.append((config, seed))
+        return Gui()
+
+    monkeypatch.setenv('CYSA_INSTALACION_DIR', str(tmp_path))
+    monkeypatch.setenv('CYSA_CONTROL_ENABLED', 'true')
+    monkeypatch.setattr(generar, 'configuracion_aprobada', lambda: None)
+    monkeypatch.setattr(api, 'abrir_sumo', abrir)
+    app = create_app(store=Store(), directory=Identity(), worker=False)
+    client = TestClient(app)
+    app.dependency_overrides[principal] = lambda: {'sub': 'prueba', 'realm_access': {'roles': ['operador']}}
+    response = client.post('/api/operacion/planes', json=dict(nombre='Caso de prueba',
+        norte=60, sur=60, este=60, oeste=60, minutos=10, verde_ns=15, verde_eo=15, primero='NS'))
+    assert response.status_code == 201, response.text
+    saved = response.json()
+    validation = saved['validacion']
+    url = f"/api/operacion/planes/{saved['id']}/sumo"
+    assert validation['aprobada']
+    assert client.post(f'{url}/otro').status_code == 422
+    for case, metric in [('fijo', 'referencia'), ('propuesta', 'candidato')]:
+        config = config_reproduccion(UUID(saved['id']), case)
+        assert client.post(f'{url}/{case}').status_code == 202
+        assert launched[-1] == (config, validation['semilla'])
+        output = tmp_path / f'{case}.xml'
+        subprocess.run([binary('sumo'), '-c', str(config), '--seed', str(validation['semilla']),
+                        '--tripinfo-output', str(output), '--no-step-log', 'true'], check=True)
+        steps = parse(output).getroot().findall('tripinfo')
+        assert len(steps) == validation['vehiculos']
+        assert sum(float(step.attrib['timeLoss']) for step in steps) / len(steps) == pytest.approx(validation[metric]['total'])
+    app.dependency_overrides.clear()
+    assert client.post(f'{url}/fijo').status_code == 401
 
 def test_configuracion_aprobada_viaja_en_el_documento_ejecutable():
     from operacion.planes import TIEMPOS

@@ -106,7 +106,9 @@ class Almacen:
                 ORDER BY p.creado DESC LIMIT 100''').fetchall()
     def obtener(self,id):
         with self.connection() as c:
-            return c.execute('''SELECT p.*,d.solicitud_id,d.usuario,d.accion,d.motivo,e.estado AS estado_envio,e.detalle AS detalle_envio
+            return c.execute('''SELECT p.*,d.solicitud_id,d.usuario,d.accion,d.motivo,d.creado AS decision_creada,
+                e.solicitud_id AS envio_solicitud_id,e.estado AS estado_envio,e.detalle AS detalle_envio,
+                e.actualizado AS envio_actualizado
                 FROM control_planes p LEFT JOIN control_decisiones d ON d.plan_id=p.id
                 LEFT JOIN control_envios e ON e.solicitud_id=d.solicitud_id WHERE p.id=%s''',(id,)).fetchone()
     def decidir(self,id,solicitud,accion,motivo,usuario,mfa):

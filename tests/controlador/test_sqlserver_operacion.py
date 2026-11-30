@@ -35,14 +35,20 @@ def test_plan_rechazado_o_sin_validacion_no_genera_despacho(store):
     id,p=candidato(store,False)
     with pytest.raises(EstadoInvalido):store.decidir(id,uuid4(),'autorizar','No permitido','operador-test',{})
     id,p=candidato(store);sid=uuid4();store.decidir(id,sid,'rechazar','No se aprueba','operador-test',{})
-    assert store.obtener(id)['estado']=='rechazado'
+    guardado=store.obtener(id)
+    assert guardado['estado']=='rechazado'
+    assert guardado['decision_creada'] is not None
+    assert guardado['envio_solicitud_id'] is guardado['envio_actualizado'] is None
     assert not any(x['solicitud_id']==sid for x in store.pendientes())
 
 def test_confirmacion_de_version_exacta_se_conserva_al_reabrir(store):
     id,p=candidato(store);sid=uuid4();store.decidir(id,sid,'autorizar','Prueba de recibo','operador-test',{})
     with pytest.raises(ValueError):store.confirmar(dict(solicitud_id=str(sid),huella_plan='otra',estado='aplicado'))
     store.confirmar(dict(solicitud_id=str(sid),huella_plan=huella(p),estado='aplicado',detalle='Prueba'))
-    assert Almacen().obtener(id)['estado_envio']=='aplicado'
+    guardado=Almacen().obtener(id)
+    assert guardado['estado_envio']=='aplicado'
+    assert guardado['envio_solicitud_id']==sid
+    assert guardado['envio_actualizado']>=guardado['decision_creada']
     assert len(store.auditoria(id))==3
 
 

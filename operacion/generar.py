@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from .planes import ACCESOS, proponer, referencia, validar
+from .reproduccion import carpeta_propuesta
 from .sqlserver import configuracion_aprobada
 
 log = logging.getLogger('cysa.planificador')
@@ -29,10 +30,10 @@ def demanda_demo():
     return demanda_prueba({acceso: 60 for acceso in ACCESOS}, 10)
 
 
-def guardar_evaluacion(store, identificador, candidato, filas, origen, usuario):
+def guardar_evaluacion(store, identificador, candidato, filas, origen, usuario, *, reproduccion=None):
     from .simular import evaluar
 
-    validacion = evaluar(filas, candidato)
+    validacion = evaluar(filas, candidato, reproduccion=reproduccion)
     return store.guardar(identificador, candidato, validacion, origen, usuario)
 
 
@@ -79,7 +80,8 @@ def evaluar_propuesta(store, usuario, nombre, demanda, minutos, verdes, primero)
     validar(candidato)
     filas, origen = demanda_prueba(demanda, minutos)
     return guardar_evaluacion(store, identificador, candidato, filas,
-                              dict(origen, fuente='propuesta-panel'), usuario)
+                              dict(origen, fuente='propuesta-panel'), usuario,
+                              reproduccion=carpeta_propuesta(identificador))
 
 
 def generar(store, desde, hasta, *, identificador=None, usuario=None):

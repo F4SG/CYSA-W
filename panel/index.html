@@ -176,7 +176,12 @@
     </fieldset>
     <p class="form-help">El banco aplica su configuración técnica a los límites de verde, ámbar y todo rojo.</p>
     <p id="planProposalStatus" class="status" role="status"></p>
-    <div class="form-actions"><button id="planProposalSubmit" type="submit" class="primary">Evaluar y guardar</button></div>
+    <div class="form-actions">
+      <button id="planProposalSubmit" type="submit" class="primary">Evaluar y guardar</button>
+      <button id="planProposalSumoCandidate" type="button" disabled>Abrir propuesta en SUMO</button>
+      <button id="planProposalSumoFixed" type="button" disabled>Abrir plan fijo en SUMO</button>
+    </div>
+    <p id="planProposalSumoStatus" class="status" role="status"></p>
   </form>
   <section id="planProposalResult" hidden aria-label="Resultado de la simulación">
     <p id="planProposalVerdict"></p>
@@ -194,6 +199,29 @@
     <p id="planDecisionStatus" class="status" role="status"></p>
     <div class="form-actions"><button id="planDecisionCancel" type="button">Cancelar</button><button id="planDecisionSubmit" class="primary" type="submit">Confirmar</button></div>
   </form>
+</dialog>
+<dialog id="planTracking" class="modal tracking-modal" aria-labelledby="planTrackingTitle">
+  <div class="modal-heading"><h2 id="planTrackingTitle">Seguimiento del plan</h2><button id="planTrackingClose" type="button" class="icon-button" aria-label="Cerrar seguimiento">×</button></div>
+  <p id="planTrackingStatus" class="status" role="status"></p>
+  <div id="planTrackingContent" hidden>
+    <p id="planTrackingId" class="tracking-plan-id muted"></p>
+    <section class="tracking-step" aria-labelledby="trackingSimulationTitle">
+      <h3 id="trackingSimulationTitle">1. Evaluación en SUMO</h3>
+      <p id="trackingVerdict"></p>
+      <dl id="trackingSimulation" class="tracking-fields"></dl>
+      <ul id="trackingReasons" hidden></ul>
+    </section>
+    <section class="tracking-step" aria-labelledby="trackingDecisionTitle">
+      <h3 id="trackingDecisionTitle">2. Decisión del operador</h3>
+      <p id="trackingDecisionStatus"></p>
+      <dl id="trackingDecision" class="tracking-fields"></dl>
+    </section>
+    <section class="tracking-step" aria-labelledby="trackingDispatchTitle">
+      <h3 id="trackingDispatchTitle">3. Resultado en el controlador</h3>
+      <p id="trackingDispatchStatus" role="status"></p>
+      <dl id="trackingDispatch" class="tracking-fields"></dl>
+    </section>
+  </div>
 </dialog>
 <dialog id="planEvidence" class="modal evidence-modal" aria-labelledby="planEvidenceTitle">
   <div class="modal-heading"><h2 id="planEvidenceTitle">Evidencia del plan</h2><button id="planEvidenceClose" type="button" class="icon-button" aria-label="Cerrar evidencia">×</button></div>
