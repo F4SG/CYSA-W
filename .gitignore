@@ -20,6 +20,7 @@ infra/.env.*
 *.jpg
 *.jpeg
 *.png
+!desktop/Cysa.Launcher/Assets/cysa-logo.jpg
 
 # Resultados locales y respaldos (excluidos del repo)
 resultados/

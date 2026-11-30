@@ -20,6 +20,8 @@ internal sealed class ThemedButton : Button
 {
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Palette Theme { get; set; } = Palette.For(false);
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool Selected { get; set; }
     bool hovered;
     public ThemedButton()
     {
@@ -33,13 +35,47 @@ internal sealed class ThemedButton : Button
     {
         // El dibujado nativo ignora ForeColor cuando el botón está deshabilitado.
         // Pintar también ese estado evita texto negro sobre el fondo oscuro.
-        e.Graphics.Clear(Enabled && hovered ? Theme.Hover : Theme.Soft);
-        using var border = new Pen(Focused && ShowFocusCues ? Theme.Green : Theme.Line);
+        var background = Selected ? Theme.GreenSoft : Enabled && hovered ? Theme.Hover : Theme.Soft;
+        e.Graphics.Clear(background);
+        using var border = new Pen(Selected || Focused && ShowFocusCues ? Theme.Green : Theme.Line);
         e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
         TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle,
-            Enabled ? Theme.Text : Theme.Muted,
+            Enabled ? Selected ? Theme.GreenInk : Theme.Text : Theme.Muted,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -4, -4), Theme.Text, Theme.Soft);
+    }
+}
+
+internal sealed class ThemedRadioButton : RadioButton
+{
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Palette Theme { get; set; } = Palette.For(false);
+
+    public ThemedRadioButton()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+    }
+
+    protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(BackColor);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var diameter = LogicalToDeviceUnits(13);
+        var indicator = new Rectangle(Padding.Left, (Height - diameter) / 2, diameter, diameter);
+        var color = Enabled ? ForeColor : Theme.Muted;
+        using var pen = new Pen(color);
+        e.Graphics.DrawEllipse(pen, indicator);
+        if (Checked)
+        {
+            using var brush = new SolidBrush(color);
+            e.Graphics.FillEllipse(brush, Rectangle.Inflate(indicator, -LogicalToDeviceUnits(3), -LogicalToDeviceUnits(3)));
+        }
+        var textLeft = indicator.Right + LogicalToDeviceUnits(7);
+        TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(textLeft, 0, Width - textLeft, Height),
+            color, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2));
     }
 }
 

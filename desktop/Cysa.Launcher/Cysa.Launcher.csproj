@@ -14,4 +14,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/cysa-logo.jpg" LogicalName="CYSA.Logo.jpg" />
+  </ItemGroup>
 </Project>

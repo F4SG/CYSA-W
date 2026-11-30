@@ -73,18 +73,19 @@ internal sealed partial class MainForm
     Control BuildArduinoExplanation()
     {
         var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5,
-            Padding = new Padding(14, 8, 14, 8), Margin = new Padding(0, 0, 0, 10), Tag = "surface" };
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 49));
-        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+            Padding = new Padding(14, 10, 14, 10), Margin = Padding.Empty, Tag = "surface" };
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
-        panel.Controls.Add(new Label { Text = "ARDUINO · SECUENCIA Y DEMOSTRACIÓN", Dock = DockStyle.Fill,
-            Font = new Font(Font.FontFamily, 9, FontStyle.Bold) });
-        panel.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "1 Conexión USB  →  2 Verde / ámbar / rojo por sentido  →  3 Pérdida de señal\n4 Verdes en conflicto  →  5 Ámbar corto · Se reinicia la placa entre las pruebas de falla." });
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        panel.Controls.Add(new Label { Text = "Estado de la prueba", Dock = DockStyle.Fill, Margin = Padding.Empty,
+            Font = new Font(Font, FontStyle.Bold) });
+        panel.Controls.Add(new Label { Dock = DockStyle.Fill, Margin = Padding.Empty, Tag = "muted",
+            Text = "La prueba comprueba USB, el ciclo de luces y las protecciones de la placa." });
         panel.Controls.Add(arduinoStep);
-        panel.Controls.Add(new Label { Dock = DockStyle.Fill, Tag = "muted", Font = new Font(Font.FontFamily, 8),
-            Text = "Comprueba comunicación y protecciones del Arduino. Observa los LEDs: el software no verifica el cableado ni la gestión del tráfico." });
+        panel.Controls.Add(new Label { Dock = DockStyle.Fill, Margin = Padding.Empty, Tag = "muted", Font = new Font(Font.FontFamily, 9),
+            Text = "Confirma visualmente los LEDs al terminar." });
         var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         controls.Controls.AddRange([stopArduino, resumeArduino]);
         panel.Controls.Add(controls);

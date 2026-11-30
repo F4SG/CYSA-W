@@ -543,8 +543,8 @@ internal sealed partial class MainForm : Form
     readonly RichTextBox log = new() { Multiline = true, ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Both, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), WordWrap = false, BorderStyle = BorderStyle.None, DetectUrls = false, HideSelection = false, AccessibleName = "Registro de actividad" };
     readonly Label status = new() { AutoSize = true, Text = "Listo para configurar", ForeColor = Color.FromArgb(22, 100, 80), Margin = new Padding(0, 8, 0, 8) };
     readonly List<Button> actions = [];
-    readonly RadioButton cpu = new() { Text="CPU", AutoSize=true, Padding=new Padding(12,8,12,8), Enabled=false };
-    readonly RadioButton gpu = new() { Text="GPU NVIDIA (CUDA)", AutoSize=true, Padding=new Padding(12,8,12,8), Enabled=false };
+    readonly ThemedRadioButton cpu = new() { Text="CPU", AutoSize=true, Padding=new Padding(10,5,16,5), Enabled=false };
+    readonly ThemedRadioButton gpu = new() { Text="GPU NVIDIA (CUDA)", AutoSize=true, Padding=new Padding(10,5,16,5), Enabled=false };
     readonly Label hardwareDetail = new() { Text="Configura esta PC para medir CPU y GPU. La opción recomendada se marcará en verde.", Dock=DockStyle.Fill };
     readonly ThemedButton prepareGpu = new() { Text="Preparar GPU", AutoSize=true, Enabled=false };
     HardwareReport? hardware;
