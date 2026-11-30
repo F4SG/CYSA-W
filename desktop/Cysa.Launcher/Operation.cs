@@ -10,7 +10,9 @@ internal sealed partial class Instance
     string? arduinoResumePlan;
     bool arduinoPaused;
     public bool ArduinoRunning => arduinoControllerPort is not null && apis.TryGetValue("Controlador S2", out var controller) && !controller.HasExited;
-    public bool ArduinoCanResume => arduinoControllerPort is not null && !ArduinoRunning;
+    bool ArduinoCutRequested => arduinoSession is not null &&
+        File.Exists(Path.Combine(Repo, "infra/runtime/control", $"arduino-corte-{arduinoSession}.flag"));
+    public bool ArduinoCanResume => arduinoControllerPort is not null && !ArduinoRunning && !ArduinoCutRequested;
 
     void SaveArduinoControl() => File.WriteAllText(Path.Combine(Root, "arduino-control.json"),
         JsonSerializer.Serialize(new { Port = arduinoControllerPort, Session = arduinoSession, Plan = arduinoResumePlan }));
@@ -63,11 +65,13 @@ internal sealed partial class Instance
         stopped["estado_controlador"] = JsonSerializer.SerializeToElement("desconectado");
         stopped["luces"] = JsonSerializer.SerializeToElement<object?>(null);
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(stopped));
-        Write("Arduino DETENIDO. Sin órdenes por USB, el MMU queda en rojo intermitente. Pulsa Reanudar Arduino para continuar.");
+        Write("Arduino DETENIDO. Sin órdenes por USB, el MMU queda en rojo intermitente. " +
+            (ArduinoCutRequested ? "Pulsa Probar Arduino para volver a conectar." : "Pulsa Reanudar Arduino para continuar."));
     }
 
     public async Task ResumeArduino()
     {
+        if (ArduinoCutRequested) throw new InvalidOperationException("El panel desconectó esta sesión. Pulsa Probar Arduino para volver a conectar.");
         if (!ArduinoCanResume) throw new InvalidOperationException("Primero prueba y selecciona el Arduino; no debe haber otro controlador ejecutándose.");
         arduinoPaused = true;
         await StartAll();
@@ -174,7 +178,9 @@ internal sealed partial class Instance
         var config=JsonSerializer.Deserialize<Dictionary<string,JsonElement>>(await File.ReadAllTextAsync(path))!;
         config["operacionBase"]=JsonSerializer.SerializeToElement(OperationUrl);
         await File.WriteAllTextAsync(path,JsonSerializer.Serialize(config));
-        Write(arduinoPaused ? "Arduino detenido. Pulsa Reanudar Arduino para continuar; los servicios del panel siguen disponibles."
+        Write(arduinoPaused ? ArduinoCutRequested
+            ? "La sesión del Arduino está desconectada. Pulsa Probar Arduino para volver a conectar."
+            : "Arduino detenido. Pulsa Reanudar Arduino para continuar; los servicios del panel siguen disponibles."
             : ControllerIdle && !OwnsRunningService("Controlador S2") ? "Banco S2 listo. El emulador espera Cargar datos de práctica."
             : arduinoControllerPort is null
             ? "Banco S2 listo con SQL Server, MQTT y MMU simulado. La placa física y la fuente de cámara se seleccionan aparte."

@@ -66,7 +66,7 @@ def describir(ctrl):
     return texto
 
 
-def ejecutar(ctrl, mmu, centro, *, reloj=time.monotonic, dormir=time.sleep, duracion_s=None, stop_file=None, imprimir=print,receptor=None, solicitudes_peatonales=(), telemetria=None):
+def ejecutar(ctrl, mmu, centro, *, reloj=time.monotonic, dormir=time.sleep, duracion_s=None, stop_file=None, imprimir=print,receptor=None, solicitudes_peatonales=(), telemetria=None, corte=None):
     inicio = reloj()
     solicitudes = iter(sorted(solicitudes_peatonales))
     solicitud = next(solicitudes, None)
@@ -80,7 +80,8 @@ def ejecutar(ctrl, mmu, centro, *, reloj=time.monotonic, dormir=time.sleep, dura
         while solicitud is not None and ahora - inicio >= solicitud:
             ctrl.secuenciador.solicitar_cruce()
             solicitud = next(solicitudes, None)
-        latido = centro.ultimo_latido(ahora)
+        desconectado = corte is not None and corte(ctrl, ahora, receptor)
+        latido = None if desconectado else centro.ultimo_latido(ahora)
         if latido is not None and latido != visto:
             visto = latido
             ctrl.latido(latido)
@@ -90,9 +91,12 @@ def ejecutar(ctrl, mmu, centro, *, reloj=time.monotonic, dormir=time.sleep, dura
                 ctrl.falla_mmu(mensaje, ahora)
         if receptor:
             for raw in centro.recibir_planes():
+                if desconectado:
+                    continue
                 try:receptor.recibir(raw)
                 except (ValueError,KeyError,TypeError):imprimir('Plan descartado: firma, contrato o vigencia no válidos')
-            receptor.tick()
+            if not desconectado:
+                receptor.tick()
         if not ctrl.intermitente and (ctrl.luces != anterior or ahora - ultimo_envio >= INTERVALO_ENVIO_S):
             mmu.enviar(ctrl.luces, ahora)
             ultimo_envio = ahora
@@ -168,7 +172,8 @@ def main(argv=None):
         from .telemetria import TelemetriaArduino
         telemetria = TelemetriaArduino(a.telemetria, a.puerto, a.sesion) if a.telemetria else None
         ejecutar(ctrl, mmu, enlace, duracion_s=a.duracion, stop_file=a.stop_file,receptor=receptor,
-                 solicitudes_peatonales=a.solicitar_cruce_en, telemetria=telemetria)
+                 solicitudes_peatonales=a.solicitar_cruce_en, telemetria=telemetria,
+                 corte=telemetria.cortar_centro if a.mqtt and telemetria and a.puerto else None)
     except KeyboardInterrupt:
         pass
     finally:

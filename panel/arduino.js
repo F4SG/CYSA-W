@@ -1,4 +1,7 @@
-import {arduinoSessionFromReport, hasCurrentArduinoLights, hasCurrentSimulation, integrationState, isArduinoSession} from './arduino-state.js';
+import {arduinoCutStatus, arduinoSessionFromReport, currentArduinoCut, hasCurrentArduinoLights, hasCurrentSimulation, integrationState, isArduinoSession} from './arduino-state.js';
+import {confirmAction} from './confirm.js';
+import {hasRole} from './oidc.js';
+import {projectRequest} from './project-api.js';
 
 const $ = id => document.getElementById(id);
 const key = 'cysa.arduino-integration';
@@ -25,6 +28,9 @@ function observeArduino(board) {
 let lastProof;
 let simulated = false;
 let simulatedTarget;
+let sendingCut = false;
+let requestedCut;
+let cutError;
 export const arduinoGuided = () => Boolean(simulated ? simulatedTarget : session);
 export const arduinoTargetId = () => simulated ? simulatedTarget?.id : session?.target?.id;
 
@@ -44,8 +50,30 @@ function renderVisualConfirmation() {
     }
 }
 
+async function disconnectArduino() {
+    if (!session || sendingCut) return;
+    const sessionId = session.id;
+    if (!await confirmAction({
+        title: 'Desconectar el centro',
+        message: 'El Arduino seguirá conectado por USB y pasará al plan local seguro al agotarse los 60 segundos. Para reconectar, repite Probar Arduino en el lanzador.',
+        label: 'Desconectar',
+    }) || session?.id !== sessionId) return;
+    sendingCut = true;
+    cutError = null;
+    $('arduinoDisconnect').disabled = true;
+    try {
+        await projectRequest('operacionBase', `/api/banco/arduino/${sessionId}/desconectar`, {method: 'POST'});
+        requestedCut = sessionId;
+    } catch (error) {
+        cutError = {sessionId, message: error.message};
+    } finally {
+        sendingCut = false;
+    }
+}
+
 export function initArduinoGuide() {
     $('arduinoReturn').onclick = () => { location.hash = 'conteos'; };
+    $('arduinoDisconnect').onclick = disconnectArduino;
     for (const [id, answer] of [['arduinoMatch', true], ['arduinoMismatch', false]]) {
         $(id).onclick = () => {
             if (!session || lastProof !== 'applied') return;
@@ -70,6 +98,8 @@ export function renderArduinoGuide(plans, board) {
     simulated = hasCurrentSimulation(board);
     const target = simulated ? simulatedTarget : session?.target;
     const simulatedPlan = simulated && plans.find(row => row.id === target?.id);
+    const cut = currentArduinoCut(session, board);
+    if (cut && requestedCut === session.id) requestedCut = null;
     let proof = integrationState(session, target, plans, board);
     if (simulated) {
         if (board.fase_actual === 'INTERMITENTE') {
@@ -86,25 +116,44 @@ export function renderArduinoGuide(plans, board) {
             proof = {kind:'simulated', text:'Banco simulado en vivo. Autoriza una propuesta para seguir sus fases.'};
         }
     }
+    if (cut) proof = {kind: 'cut', text: arduinoCutStatus(board, cut)};
     lastProof = proof.kind;
     $('arduinoProgress').textContent = proof.text;
-    $('arduinoProgress').classList.toggle('error', ['offline','error'].includes(proof.kind));
+    $('arduinoProgress').classList.toggle('error', ['offline','error'].includes(proof.kind)
+        || Boolean(cut && board.fase_actual === 'INTERMITENTE'));
     $('arduinoPort').textContent = simulated ? 'MMU simulada' : session?.port || 'Sin conexión';
-    $('arduinoTarget').textContent = target?.plan || 'Todavía no seleccionado';
-    $('arduinoLightHelp').textContent = simulated
+    $('arduinoTarget').textContent = cut?.plan || target?.plan || 'Todavía no seleccionado';
+    $('arduinoLightHelp').textContent = cut
+        ? `Referencia del plan autorizado · fase ${cut.fase}. Compara estos semáforos con los LEDs físicos del Arduino.`
+        : simulated
         ? 'Vista en vivo de las órdenes del controlador en software.'
         : 'Las luces son las órdenes del controlador. Compáralas con los LED del banco.';
-    const current = simulated || hasCurrentArduinoLights(session, board);
+    $('arduinoSignals').setAttribute('aria-label', cut ? 'Luces de referencia del plan autorizado' : 'Luces reportadas por el controlador');
+    const current = cut || simulated || hasCurrentArduinoLights(session, board);
     $('arduinoActive').textContent = current ? board.plan_activo : 'Sin confirmar';
     $('arduinoPhase').textContent = current ? board.fase_actual : 'Sin confirmar';
     $('arduinoTimestamp').textContent = board?.timestamp ? new Date(board.timestamp).toLocaleTimeString('es') : 'Sin reporte';
     for (const group of ['NS','EO']) {
-        const color = current ? board.luces?.[group] : null;
+        const color = cut ? cut.luces[group] : current ? board.luces?.[group] : null;
         const container = $('arduinoLights' + group);
         for (const light of container.querySelectorAll('[data-light]'))
             light.classList.toggle('lit', light.dataset.light === color);
         $('arduinoColor' + group).textContent = ({G:'VERDE',Y:'ÁMBAR',R:'ROJO'})[color] || 'Sin confirmar';
     }
+    const disconnect = $('arduinoDisconnect');
+    const pending = Boolean(session && requestedCut === session.id);
+    disconnect.hidden = simulated || !session || !hasRole('operador');
+    disconnect.disabled = sendingCut || pending || Boolean(cut) || !board?.corte_disponible
+        || !hasCurrentArduinoLights(session, board);
+    const status = $('arduinoDisconnectStatus');
+    const error = Boolean(!cut && session && cutError?.sessionId === session.id);
+    status.hidden = !pending && !error;
+    status.textContent = error ? cutError.message : pending ? 'Corte solicitado. Esperando el reporte del controlador…' : '';
+    status.classList.toggle('error', error);
     $('arduinoMatch').disabled = $('arduinoMismatch').disabled = proof.kind !== 'applied';
     renderVisualConfirmation();
+    if (cut) {
+        $('arduinoTitle').textContent = 'Luces del plan autorizado · referencia';
+        $('arduinoConfirmation').hidden = $('arduinoVisual').hidden = true;
+    }
 }

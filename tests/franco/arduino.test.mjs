@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 const source = await readFile(new URL('../../panel/arduino-state.js', import.meta.url), 'utf8');
-const {arduinoSessionFromReport, hasCurrentArduinoLights, integrationState} =
+const {arduinoCutStatus, arduinoSessionFromReport, currentArduinoCut, hasCurrentArduinoLights, integrationState} =
     await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const now = Date.now();
 const session = {id:'sesion1',port:'COM3'};
@@ -10,6 +10,18 @@ const target = {id:'plan1',plan:'OP_123'};
 const board = {activo:true,sesion:'sesion1',puerto:'COM3',timestamp:new Date(now).toISOString(),
     fase_actual:'NS_G',plan_activo:'OP_123',estado_controlador:'conectado'};
 const applied = [{id:'plan1',estado_envio:'aplicado'}];
+
+test('un corte conserva la referencia y solo confirma el respaldo cuando está activo', () => {
+    const cut = {restante_s:15, plan:'OP_123', fase:'NS_G', luces:{NS:'G', EO:'R'}};
+    const report = {...board, corte:cut};
+    assert.equal(currentArduinoCut(session, report, now), cut);
+    assert.match(arduinoCutStatus(report, cut), /15 s/);
+    assert.equal(currentArduinoCut(session, report, now+4000), null);
+    const waiting = {...report, modo_controlador:'LOCAL_SEGURO'};
+    const finished = {...cut, restante_s:0};
+    assert.match(arduinoCutStatus(waiting, finished), /todo rojo/);
+    assert.match(arduinoCutStatus({...waiting, plan_activo:'LOCAL_SEGURO'}, finished), /Probar Arduino/);
+});
 
 test('una visita directa descubre el Arduino solo con un reporte físico vigente', () => {
     const connected = {...board, sesion:'a'.repeat(32)};

@@ -42,13 +42,15 @@
 <section id="planes" class="module-stack" hidden aria-label="Banco operativo S2">
   <article id="arduinoIntegration" class="card module-card" aria-labelledby="arduinoTitle">
     <div class="section-heading"><div><h2 id="arduinoTitle">Luces del Arduino</h2>
-      <p>Controlador: <strong id="arduinoPort">Sin conexión</strong> · NS = norte-sur · EO = este-oeste.</p></div></div>
+      <p>Controlador: <strong id="arduinoPort">Sin conexión</strong> · NS = norte-sur · EO = este-oeste.</p></div>
+      <button id="arduinoDisconnect" type="button" hidden disabled>Desconectar</button></div>
     <p id="arduinoProgress" class="status" role="status">Esperando el reporte del controlador…</p>
+    <p id="arduinoDisconnectStatus" class="status" role="status" hidden></p>
     <div class="arduino-summary">
       <p>Plan autorizado: <strong id="arduinoTarget">Todavía no seleccionado</strong><br>Plan activo: <strong id="arduinoActive">Sin confirmar</strong></p>
       <p>Fase reportada: <strong id="arduinoPhase">Sin confirmar</strong><br>Último reporte: <span id="arduinoTimestamp">Sin reporte</span></p>
     </div>
-    <div class="arduino-signals" aria-label="Luces reportadas por el controlador">
+    <div id="arduinoSignals" class="arduino-signals" aria-label="Luces reportadas por el controlador">
       <div><strong>NS</strong><div id="arduinoLightsNS" class="signal"><span data-light="R"></span><span data-light="Y"></span><span data-light="G"></span></div><strong id="arduinoColorNS">Sin confirmar</strong></div>
       <div><strong>EO</strong><div id="arduinoLightsEO" class="signal"><span data-light="R"></span><span data-light="Y"></span><span data-light="G"></span></div><strong id="arduinoColorEO">Sin confirmar</strong></div>
     </div>

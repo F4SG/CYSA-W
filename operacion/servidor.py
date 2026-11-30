@@ -1,14 +1,16 @@
 """API del banco S2 en Windows: SQL Server integrado, Keycloak y SUMO locales."""
 import os,threading,logging,json
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import UUID
 from fastapi import FastAPI,Depends,HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from .almacen import Almacen
 from .api import router
-from app.auth import read_access
+from app.auth import read_access, require_roles
 from app.users import KeycloakUsers
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -59,11 +61,39 @@ def create_app(store=None,directory=None,worker=True):
         return dict(issuer=os.environ['OIDC_ISSUER'],clientId='cysa-panel',redirectUri=os.environ.get('CYSA_OPERACION_URL','http://localhost:5184')+'/',panelUrl=origin+'/' if origin else None)
     @app.get('/api/estados',dependencies=[Depends(read_access)])
     def estados():return dict(items=store.states())
+    from .arduino import estado_arduino
+    arduino_path = Path(os.environ.get('CYSA_INSTALACION_DIR', ROOT))/'infra/runtime/control/arduino-estado.json'
+
     @app.get('/api/banco/arduino',dependencies=[Depends(read_access)])
     def arduino():
-        from .arduino import estado_arduino
-        path = Path(os.environ.get('CYSA_INSTALACION_DIR', ROOT))/'infra/runtime/control/arduino-estado.json'
-        return estado_arduino(path)
+        return estado_arduino(arduino_path)
+
+    @app.post('/api/banco/arduino/{sesion}/desconectar', status_code=202,
+              dependencies=[Depends(require_roles('operador'))])
+    def desconectar_arduino(sesion: UUID):
+        from cysa_controlador.telemetria import ruta_corte
+
+        if os.environ.get('CYSA_CONTROL_ENABLED') != 'true':
+            raise HTTPException(503, 'Habilita el banco de pruebas CYSA.')
+        estado = estado_arduino(arduino_path)
+        if not (estado.get('activo') and estado.get('prueba') is True and estado.get('simulado') is False
+                and not estado.get('detenido') and estado.get('sesion') == sesion.hex):
+            raise HTTPException(409, 'La sesión del Arduino ya no está activa.')
+        corte = ruta_corte(arduino_path, sesion.hex)
+        if corte.is_file():
+            return {'solicitado': True}
+        plan = re.fullmatch(r'(?:OP|PROP|EJEMPLO_\d+)_([0-9a-f]{32})', estado.get('plan_activo') or '')
+        if not estado.get('corte_disponible') or not plan:
+            raise HTTPException(409, 'Espera a que el Arduino esté conectado y ejecutando un plan autorizado.')
+        guardado = store.obtener(UUID(hex=plan[1]))
+        if not guardado or guardado['estado'] != 'autorizado' or guardado.get('estado_envio') != 'aplicado' \
+                or guardado['documento']['plan_id'] != estado['plan_activo']:
+            raise HTTPException(409, 'El plan activo todavía no tiene un recibo de aplicación.')
+        try:
+            corte.touch()
+        except OSError:
+            raise HTTPException(503, 'No se pudo solicitar el corte. Intenta de nuevo.') from None
+        return {'solicitado': True}
     @app.get('/')
     def index():
         if not origin:

@@ -19,6 +19,7 @@ class ControladorEmulado(Controlador):
         self.prueba = prueba
         self.sin_comunicacion_s = sin_comunicacion_s
         self.ultimo_latido = float('-inf')
+        self.corte_centro_desde = float('-inf')
         self.historial = []
         # Al arrancar no hay comunicación confirmada: empieza en el plan local seguro.
         self.secuenciador = Secuenciador(plan_local, ahora)

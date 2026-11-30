@@ -62,3 +62,11 @@ class ReceptorPlanes:
                 self.ctrl.plan_centro=self.ctrl.secuenciador.plan
                 self._respuesta(d,'aplicado','Plan seleccionado tras todo rojo y sin falla MMU reportada')
                 self.pendiente=None
+
+    def suspender(self):
+        for orden in (self.pendiente, self.esperando_centro):
+            if orden is not None:
+                self._respuesta(orden, 'rechazado', 'Se inició el corte de comunicación de la sesión Arduino')
+        if self.pendiente is not None:
+            self.ctrl.secuenciador.solicitar(self.ctrl.plan_centro)
+        self.pendiente = self.esperando_centro = None

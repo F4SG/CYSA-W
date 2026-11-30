@@ -18,6 +18,22 @@ export function hasCurrentArduinoLights(session, board, now = Date.now()) {
         && board.estado_controlador === 'conectado' && board.fase_actual !== 'INTERMITENTE';
 }
 
+export function currentArduinoCut(session, board, now = Date.now()) {
+    return matchesSession(session, board) && hasRecentReport(board, now) ? board.corte : null;
+}
+
+export function arduinoCutStatus(board, cut) {
+    if (board.fase_actual === 'INTERMITENTE')
+        return 'El Arduino reportó una falla. Revisa el banco en el lanzador.';
+    if (cut.restante_s > 0)
+        return `Comunicación cortada · ${cut.restante_s} s para entrar al modo local seguro.`;
+    if (board.modo_controlador === 'LOCAL_SEGURO' && board.plan_activo === 'LOCAL_SEGURO')
+        return 'Plan local seguro activo en el Arduino. Para reconectar, pulsa Probar Arduino en el lanzador y vuelve a abrir el panel.';
+    if (board.modo_controlador === 'LOCAL_SEGURO')
+        return 'Modo local seguro. Esperando que termine el todo rojo para activar el plan de respaldo.';
+    return 'Comunicación cortada. Esperando que el Arduino reporte el modo local seguro.';
+}
+
 export function hasCurrentSimulation(board, now = Date.now()) {
     return board?.simulado === true && hasRecentReport(board, now);
 }

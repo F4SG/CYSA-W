@@ -24,7 +24,7 @@ class Centro(Modo):
     def al_entrar(self, c, ahora):
         c.secuenciador.solicitar(c.plan_centro)
     def tick(self, c, ahora):
-        if ahora - c.ultimo_latido > c.sin_comunicacion_s:
+        if ahora - max(c.ultimo_latido, c.corte_centro_desde) > c.sin_comunicacion_s:
             c.cambiar(LocalSeguro(), ahora)
 
 
