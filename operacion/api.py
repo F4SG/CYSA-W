@@ -87,7 +87,9 @@ def router(store=None):
     def obtener(id:UUID):
         p=store.obtener(id)
         if not p:raise HTTPException(404,'Plan inexistente')
-        return p
+        disponible = p.get('origen', {}).get('fuente') == 'propuesta-panel' and all(
+            config_reproduccion(id, caso).is_file() for caso in ('fijo', 'propuesta'))
+        return {**p, 'sumo_reproduccion_disponible': disponible}
     @r.post('/planes/{id}/sumo/{caso}', status_code=202, dependencies=[Depends(habilitado),Depends(read_access)])
     def reproducir_sumo(id: UUID, caso: Literal['fijo', 'propuesta']):
         plan = store.obtener(id)

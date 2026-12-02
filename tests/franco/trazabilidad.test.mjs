@@ -83,3 +83,36 @@ test('seguimiento distingue validación, rechazo del operador y recibo real', as
     assert.equal(receipt[2][0], 'Fecha y hora del recibo');
     assert.notEqual(receipt[2][1], 'Sin dato registrado');
 });
+
+test('seguimiento abre las dos corridas del plan seleccionado cuando están guardadas', async () => {
+    const source = await readFile(resolve(panel, 'planes.js'), 'utf8');
+    const fields = new Map();
+    const node = () => ({textContent: '', append() {}, replaceChildren() {},
+        showModal() { this.open = true; }});
+    const field = id => {
+        if (!fields.has(id)) fields.set(id, node());
+        return fields.get(id);
+    };
+    const plan = {id: 'plan-123', documento: {modo: 'propuesta', plan_id: 'PROP_123'}, validacion: {}};
+    const requests = [];
+    const context = {document: {getElementById: field, createElement: node}, clearTimeout,
+        setStatus: (el, text = '') => { el.textContent = text; },
+        projectRequest: async (_, path, options) => {
+            if (options?.method === 'POST') requests.push(path);
+            return plan;
+        }};
+    runInNewContext(source.replace(/^import .*;$/gm, '').replace(/^export /gm, ''), context);
+
+    context.openTracking(plan);
+    await new Promise(setImmediate);
+    assert.equal(field('trackingSumoFixed').disabled, true);
+    assert.match(field('trackingSumoStatus').textContent, /no tiene corridas guardadas/);
+
+    plan.sumo_reproduccion_disponible = true;
+    context.openTracking(plan);
+    await new Promise(setImmediate);
+    assert.equal(field('trackingSumoFixed').disabled, false);
+    await field('trackingSumoCandidate').onclick();
+    await field('trackingSumoFixed').onclick();
+    assert.deepEqual(requests, ['/api/operacion/planes/plan-123/sumo/propuesta', '/api/operacion/planes/plan-123/sumo/fijo']);
+});

@@ -4,6 +4,8 @@ import {arduinoTargetId, initArduinoGuide, renderArduinoGuide, followArduinoPlan
 
 const $ = id => document.getElementById(id);
 const operation = (path, options) => projectRequest('operacionBase', '/api/' + path, options);
+const openSumo = (id, scenario) =>
+    operation(`operacion/planes/${encodeURIComponent(id)}/sumo/${scenario}`, {method: 'POST'});
 const requests = new Map();
 const resolved = new Map();
 let loading;
@@ -206,7 +208,7 @@ function initPlanCreation() {
             updateSumoButtons();
             setStatus(sumoStatus, `Abriendo ${label} en SUMO…`);
             try {
-                await operation(`operacion/planes/${encodeURIComponent(id)}/sumo/${scenario}`, {method: 'POST'});
+                await openSumo(id, scenario);
                 if (savedPlanId === id && dialog.open)
                     setStatus(sumoStatus, 'Pulsa Reproducir en SUMO para iniciar la corrida.');
             } catch (error) {
@@ -323,18 +325,50 @@ function openTracking(plan) {
     const dialog = $('planTracking');
     const status = $('planTrackingStatus');
     const request = Symbol();
+    const sumoStatus = $('trackingSumoStatus');
+    const buttons = [[$('trackingSumoCandidate'), 'propuesta'], [$('trackingSumoFixed'), 'fijo']];
+    let available;
+    let opening = false;
+    const isCurrent = () => trackingRequest === request && dialog.open;
+    const updateButtons = () => {
+        for (const [button] of buttons) button.disabled = !available || opening;
+    };
     trackingRequest = request;
     clearTimeout(trackingTimer);
     $('planTrackingId').textContent = plan.documento.plan_id;
     $('planTrackingContent').hidden = true;
     setStatus(status, 'Cargando seguimiento…');
+    setStatus(sumoStatus);
+    updateButtons();
+    for (const [button, scenario] of buttons) {
+        button.onclick = async () => {
+            if (button.disabled || !isCurrent()) return;
+            opening = true;
+            updateButtons();
+            setStatus(sumoStatus, 'Abriendo SUMO…');
+            try {
+                await openSumo(plan.id, scenario);
+                if (isCurrent()) setStatus(sumoStatus, 'Pulsa Reproducir en SUMO para iniciar la corrida.');
+            } catch (error) {
+                if (isCurrent()) setStatus(sumoStatus, error.message, true);
+            } finally {
+                opening = false;
+                if (isCurrent()) updateButtons();
+            }
+        };
+    }
     dialog.showModal();
 
     async function refresh() {
         try {
             const latest = await operation(`operacion/planes/${encodeURIComponent(plan.id)}`);
-            if (trackingRequest !== request || !dialog.open) return;
+            if (!isCurrent()) return;
             renderTracking(latest);
+            const hasReplay = latest.sumo_reproduccion_disponible === true;
+            if (available !== hasReplay && !opening) setStatus(sumoStatus, hasReplay ? ''
+                : 'Esta evaluación no tiene corridas guardadas para abrir en SUMO.');
+            available = hasReplay;
+            updateButtons();
             $('planTrackingContent').hidden = false;
             setStatus(status);
             if (['pendiente', 'enviado'].includes(latest.estado_envio)) trackingTimer = setTimeout(refresh, 2000);

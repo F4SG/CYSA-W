@@ -107,7 +107,9 @@ def test_propuesta_del_panel_reproduce_ambas_corridas_guardadas(tmp_path, monkey
     saved = response.json()
     validation = saved['validacion']
     url = f"/api/operacion/planes/{saved['id']}/sumo"
+    plan_url = url.removesuffix('/sumo')
     assert validation['aprobada']
+    assert client.get(plan_url).json()['sumo_reproduccion_disponible'] is True
     assert client.post(f'{url}/otro').status_code == 422
     for case, metric in [('fijo', 'referencia'), ('propuesta', 'candidato')]:
         config = config_reproduccion(UUID(saved['id']), case)
@@ -119,6 +121,9 @@ def test_propuesta_del_panel_reproduce_ambas_corridas_guardadas(tmp_path, monkey
         steps = parse(output).getroot().findall('tripinfo')
         assert len(steps) == validation['vehiculos']
         assert sum(float(step.attrib['timeLoss']) for step in steps) / len(steps) == pytest.approx(validation[metric]['total'])
+    config_reproduccion(UUID(saved['id']), 'fijo').unlink()
+    assert client.get(plan_url).json()['sumo_reproduccion_disponible'] is False
+    assert client.post(f'{url}/fijo').status_code == 404
     app.dependency_overrides.clear()
     assert client.post(f'{url}/fijo').status_code == 401
 
