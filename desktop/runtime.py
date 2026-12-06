@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / p) for p in ('shared', 'backend', 'inventario', 'deteccion', 'tools/franco', 'tools/cristhian')]
 
 
-def prepare(root, identity, panel, mqtt_port):
+def prepare(root, identity, panel, mqtt_port, internal_panel_port=None):
     """Genera en staging y reanuda una promoción interrumpida sin rotar secretos."""
     stage = root / '.launcher-setup'
     runtime = root / 'infra/runtime'
@@ -54,8 +54,9 @@ def prepare(root, identity, panel, mqtt_port):
     from configurar_usuarios_local import prepare_identity_files
     prepare_identity_files(root)
     panel_port = urlparse(panel).port
+    docker_panel_port = internal_panel_port or panel_port
     identity_port = urlparse(identity).port
-    if not all(isinstance(p, int) and 1024 <= p <= 65535 for p in (panel_port, identity_port, mqtt_port)):
+    if not all(isinstance(p, int) and 1024 <= p <= 65535 for p in (panel_port, docker_panel_port, identity_port, mqtt_port)):
         raise ValueError('Puertos locales inválidos')
     launcher = runtime / 'launcher'
     launcher.mkdir(exist_ok=True)
@@ -63,7 +64,7 @@ def prepare(root, identity, panel, mqtt_port):
     (launcher / 'nginx.conf').write_text(nginx.replace('http://localhost:8080', identity), encoding='utf-8')
     (root / 'infra/launcher.override.yaml').write_text(
         'services:\n'
-        f'  panel:\n    ports: !override ["127.0.0.1:{panel_port}:80"]\n'
+        f'  panel:\n    ports: !override ["127.0.0.1:{docker_panel_port}:80"]\n'
         '    volumes: ["./runtime/launcher/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]\n'
         f'  keycloak:\n    ports: !override ["127.0.0.1:{identity_port}:8080"]\n'
         f'  mosquitto:\n    ports: !override ["127.0.0.1:{mqtt_port}:8883"]\n', encoding='utf-8')
@@ -231,6 +232,7 @@ def main():
     prep = commands.add_parser('prepare')
     prep.add_argument('--identity', required=True)
     prep.add_argument('--panel', required=True)
+    prep.add_argument('--internal-panel-port', type=int)
     prep.add_argument('--mqtt-port', type=int, required=True)
     for name in ('verify', 'demo-test'):
         command = commands.add_parser(name)
@@ -246,7 +248,7 @@ def main():
     commands.add_parser('prepare-gpu')
     args = parser.parse_args()
     if args.action == 'prepare':
-        prepare(ROOT, args.identity, args.panel, args.mqtt_port)
+        prepare(ROOT, args.identity, args.panel, args.mqtt_port, args.internal_panel_port)
     elif args.action == 'verify':
         verify(args)
     elif args.action == 'demo-test':

@@ -7,5 +7,6 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.12" />
     <ProjectReference Include="../../src/Cysa.Evaluaciones.Api/Cysa.Evaluaciones.Api.csproj" />
     <ProjectReference Include="../../src/Cysa.Decisiones.Api/Cysa.Decisiones.Api.csproj" />
+    <ProjectReference Include="../../src/Cysa.Web.Api/Cysa.Web.Api.csproj" />
   </ItemGroup>
 </Project>

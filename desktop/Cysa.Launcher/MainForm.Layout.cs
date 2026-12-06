@@ -147,8 +147,8 @@ internal sealed partial class MainForm
             if (dialog.ShowDialog(this) == DialogResult.OK) await instance.GuardarSqlServer(dialog.Instancia);
         }, "BASE DE DATOS");
         var webTools = AddGrid(web, "Herramientas de Web III", maxColumns: 2);
-        AddAction(webTools, "Evaluaciones", "Abre el Swagger del servicio de evaluaciones", () => OpenService(instance.Ports.Evaluation), "API");
-        AddAction(webTools, "Decisiones", "Abre el Swagger del servicio de decisiones", () => OpenService(instance.Ports.Decision), "API");
+        AddAction(webTools, "Evaluaciones", "Abre las rutas de evaluaciones en el Swagger unificado", instance.OpenSwaggerWebIII, "API");
+        AddAction(webTools, "Decisiones", "Abre las rutas de decisiones en el Swagger unificado", instance.OpenSwaggerWebIII, "API");
         AddAction(webTools, "Tokens de demo", "Renueva las credenciales de prueba para Swagger", Tokens, "ACCESO");
         AddAction(webTools, "Recrear base de pruebas", "Borra y vuelve a cargar CYSA_WebIII_Demo", instance.ResetDatabaseWebIII, "BASE DE DATOS");
 
@@ -233,12 +233,6 @@ internal sealed partial class MainForm
             closing = true;
             Close();
         };
-    }
-
-    static Task OpenService(int port)
-    {
-        Instance.Open($"http://localhost:{port}/swagger");
-        return Task.CompletedTask;
     }
 
     Control BuildHeader()

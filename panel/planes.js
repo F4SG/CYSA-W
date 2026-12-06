@@ -95,7 +95,7 @@ async function refreshPlans() {
     const status = $('plansStatus');
     $('plansRefresh').disabled = true;
     try {
-        const [plans, controller] = await Promise.all([operation('operacion/planes'), operation('estados')]);
+        const [plans, controller] = await Promise.all([operation('operacion/planes'), operation('operacion/estados')]);
         plansShown = plans.items;
         // Conservar los botones y el foco mientras solo cambian las fases del Arduino.
         const signature = JSON.stringify(plans.items.map(plan => [plan, expired(plan)]));

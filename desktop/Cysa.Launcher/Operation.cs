@@ -101,7 +101,8 @@ internal sealed partial class Instance
         }
         catch { await StopController(); arduinoPaused = true; SaveArduinoControl(); throw; }
     }
-    public string OperationUrl=>$"http://localhost:{Ports.Operation}";
+    public string OperationUrl => PanelUrl;
+    internal string OperationInternalUrl => $"http://127.0.0.1:{Ports.Operation}";
 
     Dictionary<string,string> OperationEnvironment()=>new()
     {
@@ -266,7 +267,7 @@ internal sealed partial class Instance
                 throw new InvalidOperationException("El banco S2 terminó durante el arranque. Revisa SQL Server y el registro.");
             try
             {
-                using var response=await http.GetAsync(OperationUrl+"/health");
+                using var response=await http.GetAsync(OperationInternalUrl+"/health");
                 if(response.IsSuccessStatusCode)
                 {
                     using var data=JsonDocument.Parse(await response.Content.ReadAsStringAsync());

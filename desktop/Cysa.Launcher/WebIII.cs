@@ -24,7 +24,7 @@ internal sealed partial class Instance
         if(SqlConnectionExterna)throw new InvalidOperationException("CYSA_WEBIII_CONNECTION tiene prioridad sobre la configuración local.");
         var options=new SqlServerOptions(SqlServerOptions.Validar(instancia));
         await StopWebIII();
-        if(!IsFree(Ports.Web))throw new InvalidOperationException("Otro proceso usa el puerto Web III. Detén esa instancia antes de cambiar la conexión.");
+        if(!IsFree(Ports.Panel))throw new InvalidOperationException("Otro proceso usa el puerto unificado de CYSA. Detén esa instancia antes de cambiar la conexión.");
         var temporary=SqlSettingsPath+".tmp";
         await File.WriteAllTextAsync(temporary,JsonSerializer.Serialize(options));File.Move(temporary,SqlSettingsPath,true);
         Write("Configuración local SQL Server guardada. Abre Swagger (Web III) o Panel Web III para iniciar la API.");
@@ -73,7 +73,8 @@ internal sealed partial class Instance
         Write($"{label} preparada. Los siguientes arranques reutilizan esta versión mientras no cambien sus fuentes.");
         return exe;
     }
-    public string WebUrl => $"http://localhost:{Ports.Web}";
+    public string WebUrl => PanelUrl;
+    internal string MonitoringUpstreamUrl => $"http://127.0.0.1:{Ports.Web}";
     Dictionary<string,string> WebEnvironment(bool? isolatedProject = null) => new()
     {
         ["ASPNETCORE_ENVIRONMENT"]="Development", ["Security__Mode"]="Demo", ["Demo__Enabled"]="true",
@@ -81,6 +82,10 @@ internal sealed partial class Instance
         ["Security__ProjectAuthority"]=IdentityUrl+"/realms/cysa",
         ["Security__PanelUrl"]=PanelUrl+"/",
         ["Evaluaciones__BaseUrl"]=WebUrl,
+        ["Gateway__MonitoringUpstream"]=MonitoringUpstreamUrl,
+        ["Gateway__OperationUpstream"]=OperationInternalUrl,
+        ["Gateway__PanelRoot"]=Path.Combine(Repo,"panel"),
+        ["Gateway__IdentityOrigin"]=IdentityUrl,
         ["ConnectionStrings__Cysa"]=SqlConnectionExterna ? Environment.GetEnvironmentVariable("CYSA_WEBIII_CONNECTION")! : new SqlServerOptions(SqlServerActual()).Cadena(),
         ["ConnectionStrings__Proyecto"]=(isolatedProject ?? ProjectDataIsolated) ? new SqlServerOptions(SqlServerActual()).Cadena() : "",
         ["Logging__LogLevel__Default"]="Warning"
@@ -91,7 +96,7 @@ internal sealed partial class Instance
     {
         const string name="Cysa.Web.Api";
         if(apis.TryGetValue(name,out var process) && !process.HasExited)return;
-        if(!IsFree(Ports.Web))throw new InvalidOperationException("El puerto de Web III está ocupado. Cierra la otra instancia o revisa puertos.json.");
+        if(!IsFree(Ports.Panel))throw new InvalidOperationException("El puerto principal de CYSA está ocupado. Cierra la otra instancia o revisa puertos.json.");
         var exe=await EnsureWebExecutable();
         var env=WebEnvironment();
         Write("Preparando SQL Server: CYSA_WebIII_Demo. El arranque conserva los datos existentes.");
@@ -109,7 +114,7 @@ internal sealed partial class Instance
             data["webApiBase"]=JsonSerializer.SerializeToElement(WebUrl);
             File.WriteAllText(panelConfig,JsonSerializer.Serialize(data));
         }
-        Write("Web III listo: SQL Server y API independientes. Cámara y simulación no son necesarias.");
+        Write($"Puerto único activo ({WebUrl}): Panel, Swagger (/swagger), Web III (/demo) y APIs unificados.");
     }
     public async Task OpenSwaggerWebIII(){await StartWebIII();Open(WebUrl+"/swagger");}
     public async Task OpenDatabaseWebIII(){await StartWebIII();Open(WebUrl+"/demo");}

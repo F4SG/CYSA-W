@@ -94,6 +94,11 @@ public partial class Program
             c.BaseAddress=new Uri(builder.Configuration["Evaluaciones:BaseUrl"]??"http://localhost:5183");
             c.Timeout=TimeSpan.FromSeconds(10);
         }).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false});
+        builder.Services.AddSingleton<GatewayOptions>();
+        builder.Services.AddHttpClient("gateway",c=>
+        {
+            c.Timeout=TimeSpan.FromSeconds(30);
+        }).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false});
         builder.Services.AddAuthorization(o=>o.AddPolicy("Escribir",p=>p.RequireAuthenticatedUser().RequireRole("administrador")
             .RequireAssertion(c=>ApiSetup.MfaReciente(c.User,DateTimeOffset.UtcNow))));
         var app=builder.Build();
@@ -117,6 +122,7 @@ public partial class Program
             return;
         }
         app.UseExceptionHandler();
+        app.UseMiddleware<GatewayMiddleware>();
         app.Use(async(context,next)=>
         {
             // El reinicio espera operaciones activas. Las lecturas internas de evaluaciones no entran al semáforo.

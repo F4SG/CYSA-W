@@ -286,7 +286,7 @@ internal sealed partial class Instance
         if (!File.Exists(Venv)) await Run(Python, ["-m", "venv", Path.Combine(Repo, ".venv")]);
         Write("Instalando dependencias. La primera descarga puede tardar varios minutos…");
         await Run(Venv, ["-m", "pip", "install", "--disable-pip-version-check", "-r", "backend/requirements.txt", "-r", "deteccion/requirements.txt", "-r", "simulacion/requirements.txt", "-r", "tests/requirements.txt"]);
-        await Run(Venv, ["desktop/runtime.py", "prepare", "--identity", IdentityUrl, "--panel", PanelUrl, "--mqtt-port", Ports.Mqtt.ToString()]);
+        await Run(Venv, ["desktop/runtime.py", "prepare", "--identity", IdentityUrl, "--panel", PanelUrl, "--internal-panel-port", Ports.Web.ToString(), "--mqtt-port", Ports.Mqtt.ToString()]);
         await Compose("up", "-d", "--build");
         await WaitUrl($"http://127.0.0.1:{Ports.Identity}/realms/cysa", 180);
         foreach (var script in new[] { "configurar_usuarios_local.py", "configurar_interfaz_local.py", "endurecer_identidad_local.py" })
@@ -339,7 +339,7 @@ internal sealed partial class Instance
                 ["Storage__Directory"]=Path.Combine(Repo,"dotnet","runtime"), ["Evaluaciones__BaseUrl"]=$"http://localhost:{Ports.Evaluation}",
                 ["Logging__LogLevel__Default"]="Warning", ["Logging__LogLevel__Microsoft.AspNetCore"]="Warning" });
         }
-        foreach (var port in new[] { Ports.Panel, Ports.Evaluation, Ports.Decision }) await WaitUrl($"http://127.0.0.1:{port}/health", 90);
+        foreach (var port in new[] { Ports.Web, Ports.Evaluation, Ports.Decision }) await WaitUrl($"http://127.0.0.1:{port}/health", 90);
         await StartWebIII(prepareWebIII);
         await StartOperation();
         Write("Sistema listo: monitoreo, módulos de gestión, banco S2 y controlador emulado disponibles. No se actúa sobre semáforos reales.");
@@ -353,16 +353,16 @@ internal sealed partial class Instance
 
     async Task EnsureReportsApi()
     {
-        var health = PanelUrl + "/health";
+        var health = MonitoringUpstreamUrl + "/health";
         await WaitUrl(health, 90);
         const string probe = "/api/reportes/conteos?desde=2026-01-01T00:00:00Z&hasta=2026-01-02T00:00:00Z";
-        using var response = await http.GetAsync(PanelUrl + probe);
+        using var response = await http.GetAsync(MonitoringUpstreamUrl + probe);
         if (response.StatusCode != HttpStatusCode.NotFound) return;
         Write("Actualizando la API de monitoreo para habilitar reportes…");
         await Compose("up", "-d", "--build", "--no-deps", "api");
         await Compose("exec", "-T", "panel", "nginx", "-s", "reload");
         await WaitUrl(health, 90);
-        using var updated = await http.GetAsync(PanelUrl + probe);
+        using var updated = await http.GetAsync(MonitoringUpstreamUrl + probe);
         if (updated.StatusCode != HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("La API actualizada todavía no ofrece el reporte protegido.");
     }
@@ -377,13 +377,23 @@ internal sealed partial class Instance
         config["conteosRevisionUrl"]=JsonSerializer.SerializeToElement("/runtime/conteos.json");
         if (!File.Exists(CountRevisionFile)) await PublishCountRevision();
         await File.WriteAllTextAsync(path,JsonSerializer.Serialize(config));
-        // Actualizar la configuración pública de Nginx sin tocar secretos ni regenerar cuentas.
+        // Actualizar la configuración pública de Nginx y mover su puerto Docker al upstream interno.
         var nginx=Path.Combine(Repo,"infra/runtime/launcher/nginx.conf");
         if(File.Exists(nginx))
         {
             var policy = await File.ReadAllTextAsync(Path.Combine(Repo,"identidad/nginx.conf"));
             await File.WriteAllTextAsync(nginx,policy.Replace("http://localhost:8080",IdentityUrl)
-                .Replace("http://localhost:* http://127.0.0.1:*", $"{WebUrl} {OperationUrl}"));
+                .Replace("http://localhost:* http://127.0.0.1:*", PanelUrl));
+        }
+        var overridePath = Path.Combine(Repo, "infra/launcher.override.yaml");
+        if (File.Exists(overridePath))
+        {
+            await File.WriteAllTextAsync(overridePath,
+                "services:\n" +
+                $"  panel:\n    ports: !override [\"127.0.0.1:{Ports.Web}:80\"]\n" +
+                "    volumes: [\"./runtime/launcher/nginx.conf:/etc/nginx/conf.d/default.conf:ro\"]\n" +
+                $"  keycloak:\n    ports: !override [\"127.0.0.1:{Ports.Identity}:8080\"]\n" +
+                $"  mosquitto:\n    ports: !override [\"127.0.0.1:{Ports.Mqtt}:8883\"]\n");
         }
     }
 
@@ -430,11 +440,10 @@ internal sealed partial class Instance
     {
         RequireConfigured();
         await Compose("ps");
-        foreach(var url in new[]{PanelUrl+"/health",IdentityUrl+"/realms/cysa",$"http://localhost:{Ports.Evaluation}/health",$"http://localhost:{Ports.Decision}/health"})
+        foreach(var url in new[]{PanelUrl+"/health",PanelUrl+"/swagger/v1/swagger.json",MonitoringUpstreamUrl+"/health",IdentityUrl+"/realms/cysa",$"http://localhost:{Ports.Evaluation}/health",$"http://localhost:{Ports.Decision}/health"})
             await WaitUrl(url,10);
-        await WaitUrl(WebUrl+"/health", 10);
         await WaitOperationReady();
-        foreach(var url in new[]{PanelUrl+"/api/conteos",OperationUrl+"/api/estados"})
+        foreach(var url in new[]{PanelUrl+"/api/conteos",PanelUrl+"/api/operacion/estados",PanelUrl+"/api/intersecciones"})
         {
             using var response=await http.GetAsync(url);
             if(response.StatusCode!=HttpStatusCode.Unauthorized)throw new InvalidOperationException("Una consulta protegida no rechazó el acceso sin sesión.");

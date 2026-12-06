@@ -60,6 +60,7 @@ def create_app(store=None,directory=None,worker=True):
     def config():
         return dict(issuer=os.environ['OIDC_ISSUER'],clientId='cysa-panel',redirectUri=os.environ.get('CYSA_OPERACION_URL','http://localhost:5184')+'/',panelUrl=origin+'/' if origin else None)
     @app.get('/api/estados',dependencies=[Depends(read_access)])
+    @app.get('/api/operacion/estados',dependencies=[Depends(read_access)])
     def estados():return dict(items=store.states())
     from .arduino import estado_arduino
     arduino_path = Path(os.environ.get('CYSA_INSTALACION_DIR', ROOT))/'infra/runtime/control/arduino-estado.json'

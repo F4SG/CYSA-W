@@ -2,7 +2,7 @@
 
 ASP.NET Core sobre **.NET 10**, Entity Framework Core 10 y SQL Server. La instancia comprobada en el equipo de desarrollo es SQL Server 2025 Developer, versión 17.0.1155.3. La conexión utiliza autenticación integrada de Windows; el ZIP no incluye contraseñas, tokens ni bases locales.
 
-Repositorio: https://github.com/F4SG/_CYSA_.git. Rama principal actual: [`main`](https://github.com/F4SG/_CYSA_/tree/main). La Web API integrada con SQL Server está publicada en esta rama.
+Repositorio unificado: https://github.com/F4SG/CYSA-W.git (copia con historial íntegro de https://github.com/F4SG/_CYSA_.git). Rama principal actual: [`main`](https://github.com/F4SG/CYSA-W/tree/main). Panel, Swagger y APIs comparten un único puerto de entrada en `Cysa.Web.Api` (`/` para el Panel, `/swagger` para Swagger UI, `/demo` para el laboratorio Web III y `/api/...` para las APIs).
 
 | Integrante | Usuario GitHub |
 |---|---|
@@ -99,9 +99,9 @@ dependencias de la API. Este paso no borra ni crea la base y no instala SQL Serv
 Si falla, comprueba el servicio y los permisos de Windows antes de continuar.
 
 **9. Abrir Swagger.** En el centro de pruebas pulsa **Swagger (Web III)**.
-Espera a que termine la preparación: el lanzador inicia la API, aplica las
+Espera a que termine la preparación: el lanzador inicia la API en el **puerto único de entrada de CYSA** (el mismo que usan el Panel `/` y `/demo`), aplica las
 migraciones pendientes, crea la base si falta y carga los datos de prueba si
-corresponde. Se abrirá Swagger UI en el navegador con los endpoints disponibles.
+corresponde. Se abrirá Swagger UI en el navegador (`/swagger`) con los endpoints disponibles.
 El puerto se asigna a esta instalación; usa la dirección que abre el botón.
 
 **10. Revisar como administrador.** Al cargar Swagger se selecciona automáticamente
